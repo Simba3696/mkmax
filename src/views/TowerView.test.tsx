@@ -262,6 +262,37 @@ describe('Klash Tower: the pool and the floors', () => {
     ]);
   });
 
+  // Generated on 2026-12-03 (/gstack-ship review of the Klash art review fix)
+  // Value: protects=offline, art that fails gives way to MK Mobile Base's (cached) art on the floors as in the pool, and a
+  // failed marked pool link leaves the floor's unmarked link alone; fails_when=the Klash tab reads only failures counted
+  // online, or the pool checks failures against the unmarked link; why_new=the other art test runs online with art on
+  // a host the pool doesn't mark; seam=navigator.onLine stubbed, the img error event fired by hand; no_claim=the real
+  // service worker cache or the browser's own offline detection
+  it('falls back to MK Mobile Base art offline too, keeping pool and floor failures apart', async () => {
+    const own = 'https://mkmobilebase.com/storage/articles/one.webp';
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    renderTower({ enabled: true, pool: ['character:diamond one'], pins: {}, season: '2026-01-24T11:00' }, [
+      { id: 'c1', name: 'Diamond One', rarityId: 'diamond', fusion: 3, guest: false, imageUrl: own },
+    ]);
+    const pool = within(await screen.findByRole('region', { name: 'Season pool' }));
+    fireEvent.click(pool.getByText(/^Diamond characters/));
+    const poolImg = () => pool.getByLabelText('Diamond One').closest('label')!.querySelector('img');
+    const floorImg = () => [...screen.getByRole('region', { name: 'Floor 5' }).querySelectorAll('img')].find((i) => i.getAttribute('src')?.includes('one'));
+    const before = [poolImg()?.getAttribute('src'), floorImg()?.getAttribute('src')];
+    fireEvent.error(poolImg()!);
+    await act(async () => {});
+    const afterPool = [poolImg()?.getAttribute('src'), floorImg()?.getAttribute('src')];
+    fireEvent.error(floorImg()!);
+    await act(async () => {});
+    const afterFloor = floorImg()?.getAttribute('src');
+    onLine.mockRestore();
+    expect([before, afterPool, afterFloor]).toEqual([
+      [`${own}?klash-pool`, own],
+      ['https://art.test/one.png', own],
+      'https://art.test/one.png',
+    ]);
+  });
+
   // Generated on 2026-12-03 (/review of PR #24)
   // Value: protects=older wiki art gives way to MK Mobile Base's art when the site has some, as Cards replaces it;
   // fails_when=the wantsCatalogImage check is dropped from the pool art; why_new=no test had wiki art; seam=fetch

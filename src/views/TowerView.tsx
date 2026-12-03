@@ -6,7 +6,7 @@ import { buildTower, klashKey, pinFloors, type FloorPlan, type FloorRule, type K
 import { seasonEnd } from '../engine';
 import { nameKey } from '../names';
 import { actions, card, check, glyphBtn, grow, hint, row, rowTitle, subpanel } from '../classes';
-import { CardThumb, Chip, ConfirmButton, useBrokenImageUrls } from '../ui';
+import { CardThumb, Chip, ConfirmButton, useFailedImageUrls } from '../ui';
 import type { KlashTower } from '../types';
 import { poolArt } from '../artCache';
 
@@ -53,7 +53,8 @@ export default function TowerView() {
   const searchRef = useRef<HTMLInputElement>(null);
   // Groups opened by hand, so clearing a search leaves them open; a search opens every group it finds cards in.
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set());
-  const broken = useBrokenImageUrls();
+  // Every failed image, offline too, so a card moves on to its next image (MK Mobile Base's cached art) while offline.
+  const broken = useFailedImageUrls();
   useEffect(() => {
     let cancelled = false;
     loadCatalog().then(

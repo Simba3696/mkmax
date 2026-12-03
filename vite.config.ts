@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { execSync } from 'node:child_process';
-import { CARD_ART } from './src/artCache';
+import { CARD_ART } from './src/artCache.ts';
 
 /**
  * Short commit id and commit date, shown in Settings so you can tell whether a device has picked up the latest deploy.

@@ -766,19 +766,22 @@ function CardList() {
   const shown = draftRule && (onRarity.fusion > maxFusion(draftRule) || maxFusion(draftRule) <= 1) ? { ...onRarity, fusion: 0 } : onRarity;
   // Cards to look up: no art yet, art that stopped loading, or art from an older wiki lookup (some of those are
   // stat screenshots rather than card art), which mkmobilebase usually has a proper card image for.
-  const brokenUrls = useBrokenImageUrls();
-  const needsImage = (c: Card) => wantsCatalogImage(c) || brokenUrls.has(c.imageUrl!);
+  const brokenNow = useBrokenImageUrls();
+  const needsImage = (c: Card) => wantsCatalogImage(c) || brokenNow.has(c.imageUrl!);
   // A card MK Mobile Base lists without art that still shows an image: only the site can give it better art (the app
   // swaps it in by itself once the site has some), so a tap can't help and it isn't counted. Known once the catalog
   // loads.
   const waitingForSite = (c: Card) => {
-    if (!catalog || !c.imageUrl || brokenUrls.has(c.imageUrl)) return false;
+    if (!catalog || !c.imageUrl || brokenNow.has(c.imageUrl)) return false;
     const hit = findInCatalog(c, ctx.rules.get(c.rarityId), catalog);
     return !!hit && !hit.image;
   };
   const missingImages = state.cards.filter((c) => needsImage(c) && !waitingForSite(c));
 
   async function findImages() {
+    // The dead links as the lookup starts: coming back online clears the shared list, and a lookup that read it after
+    // that would mark a card with dead art as checked.
+    const brokenUrls = new Set(brokenNow);
     setImgStatus({ busy: true, msg: 'Checking the MK Mobile Base catalog…' });
     try {
       const items = await loadCatalog();
