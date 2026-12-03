@@ -174,9 +174,9 @@ function pageOf(url, current) {
   const pages = Number.isInteger(lastPage) ? lastPage : 0;
   const total = pages * perPage + (unfinished ? newCards : 0) + (change === 'skipped-item' ? 1 : 0);
   if (change === 'kameo-only-suffix' && String(url).includes('/kameos/')) data[0] = { ...data[0], title: 'Kameo' };
-  // The first Kameo on each page comes without art from the API (the first 7 for page-art-many); its page answers below.
+  // The first Kameo on each page comes without art from the API (the first 7 on page 1 and 6 on page 2 for page-art-many, so no more than a tenth of the group goes without); its page answers below.
   if ((change === 'page-art' || change === 'page-art-late') && String(url).includes('/kameos/')) delete data[0].image_url;
-  if (change === 'page-art-many' && String(url).includes('/kameos/')) data.slice(0, 7).forEach((c) => delete c.image_url);
+  if (change === 'page-art-many' && String(url).includes('/kameos/')) data.slice(0, current === 1 ? 7 : 6).forEach((c) => delete c.image_url);
   // So is page 2's first character and piece of gear for page-art, whose pages live under their own categories.
   if (change === 'page-art' && current === 2 && !String(url).includes('/kameos/')) delete data[0].image_url;
   // Kameo titles as the site writes them ("Baraka - Klassic Kameo").
@@ -288,24 +288,29 @@ globalThis.fetch = async (url, opts = {}) => {
     const odd = change === 'page-art-many' ? slug : '';
     if (odd === 'card-1-1') return failed;
     if (odd === 'card-1-2') throw new Error('connection reset');
-    // Gear pages mark their card image mk-gear-card__image, as the site does. card-1-5's page has only a placeholder
-    // class variant and card-1-6's has two card images (a grid of other cards), so neither is taken.
+    // card-2-0's page has moved: the site answers with another page.
+    const moved = odd === 'card-2-0' ? { redirected: true, url: 'https://mkmobilebase.com/en/category/kameos' } : {};
+    // Gear pages mark their card image mk-gear-card__image, as the site does. card-1-3's card image has its class first,
+    // after another image. card-1-5's page has only a placeholder class variant, card-1-6's has two card images (a grid
+    // of other cards) and card-2-2's shows only a character's card, so none of those three is taken.
     const img = slug === 'card-1-0'
       ? '<img alt="Card 1" class="mk-kameo-card__image" src="/_ipx/f_webp&amp;q_80/images/kameo/Card_1.webp-1.webp">'
       : change === 'page-art' && at.includes('/equipment/')
         ? '<img alt="Card 2-0" class="mk-gear-card__image" src="/_ipx/f_webp/images/equipment/card-2-0.webp">'
         : odd === 'card-1-3'
-          ? '<img alt="" src="/images/class/outworld.png"><img alt="Card 1-3" class="mk-card__image big" src="/images/characters/Card_1-3.png">'
+          ? '<img alt="" src="/images/class/outworld.png"><img class="mk-kameo-card__image big" alt="Card 1-3" src="/images/kameo/Card_1-3.png">'
           : odd === 'card-1-4'
             ? '<img alt="Card 1-4" class="mk-kameo-card__image" src="https://cdn.test/images/kameo/Card_1-4.webp">'
             : odd === 'card-1-5'
               ? '<img alt="" class="mk-kameo-card__image--placeholder" src="/images/kameo/blank.webp">'
+              : odd === 'card-2-2'
+                ? '<img alt="Card 9" class="mk-card__image" src="/images/characters/Card_9.webp">'
               : odd === 'card-1-6'
                 ? '<img alt="" class="mk-kameo-card__image" src="/images/kameo/a.webp"><img alt="" class="mk-kameo-card__image" src="/images/kameo/b.webp">'
                 : odd
                   ? '<img alt="" class="mk-kameo-card__image" src="/_ipx/s_200x300/images/kameo/' + slug + '.jpg">'
                   : '<img alt="" src="/images/class/outworld.png">';
-    return { ok: true, status: 200, text: async () => '<html><body>' + img + '</body></html>' };
+    return { ok: true, status: 200, ...moved, text: async () => '<html><body>' + img + '</body></html>' };
   }
   if (at.startsWith('https://mortalkombat-mobile.fandom.com/')) return change === 'wiki-down' ? failed : ok(wiki(at));
   if (at.endsWith('/events.json')) return ok({ seasons: [] });
@@ -606,6 +611,9 @@ describe('download scripts', () => {
   // with only a placeholder or with several card images taking none (and saying why), and a card whose page shows
   // nothing keeping the earlier copy's page art; fails_when=gear's class isn't read, the order goes back to catalog
   // order, a placeholder or a grid image is taken, a quiet page logs nothing, or earlier page art is dropped
+  // Extended by /gstack-ship review round 2 on 2026-12-03: only the card's own kind's class counts (another kind's card
+  // on the page isn't taken), a class written first still matches, a page that redirects gives no art, and cards that
+  // had page art before are asked after the rest
   it("take a card's art from its page when the API sends none", () => {
     const run = (change, earlier = null) => {
       const root = scratchRepo('fetch-catalog.mjs');
@@ -636,8 +644,15 @@ describe('download scripts', () => {
       ],
       ['page art: card-2-0: no card image on the page', 'page art: card-2-0: no card image on the page'],
     ]);
-    expect([withEarlier.status, withEarlier.art('card-2-0'), withEarlier.art('card-2-0', 'character')]).toEqual([0, kept, undefined]);
-    // 14 Kameos without art from the API: the first 10 pages are asked, the last 4 cards wait for the next run.
+    // A card that had page art before is asked after the ones that never had any.
+    const order = withEarlier.pages.map((r) => r.url.split('/category/')[1]);
+    expect([withEarlier.status, withEarlier.art('card-2-0'), withEarlier.art('card-2-0', 'character'), order]).toEqual([
+      0,
+      kept,
+      undefined,
+      ['kameos/card-1-0', 'characters/card-2-0', 'equipment/card-2-0', 'kameos/card-2-0'],
+    ]);
+    // 13 Kameos without art from the API: the first 10 pages are asked, the last 3 cards wait for the next run.
     const many = run('page-art-many');
     const slugs = ['1-0', '1-1', '1-2', '1-3', '1-4', '1-5', '1-6', '2-0', '2-1', '2-2', '2-3'].map((n) => 'card-' + n);
     const late = run('page-art-late');
@@ -656,13 +671,13 @@ describe('download scripts', () => {
         'card-1-0': 'https://mkmobilebase.com/images/kameo/Card_1.webp-1.webp',
         'card-1-1': undefined,
         'card-1-2': undefined,
-        'card-1-3': 'https://mkmobilebase.com/images/characters/Card_1-3.png',
+        'card-1-3': 'https://mkmobilebase.com/images/kameo/Card_1-3.png',
         'card-1-4': undefined,
         'card-1-5': undefined,
         'card-1-6': undefined,
-        'card-2-0': 'https://mkmobilebase.com/images/kameo/card-2-0.jpg',
+        'card-2-0': undefined,
         'card-2-1': 'https://mkmobilebase.com/images/kameo/card-2-1.jpg',
-        'card-2-2': 'https://mkmobilebase.com/images/kameo/card-2-2.jpg',
+        'card-2-2': undefined,
         'card-2-3': undefined,
       },
       warned: [
@@ -671,6 +686,8 @@ describe('download scripts', () => {
         "page art: card-1-4: the card image is not one of the site's own image files",
         'page art: card-1-5: no card image on the page',
         'page art: card-1-6: 2 card images on the page',
+        'page art: card-2-0: the page moved to https://mkmobilebase.com/en/category/kameos',
+        'page art: card-2-2: no card image on the page',
       ],
       lateStatus: 0,
       lateAsked: ['card-1-0'],
