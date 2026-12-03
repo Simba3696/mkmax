@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Card, RarityRule } from './types';
 import { ascensionCaps, levelLabel, targetLevel, type KardPlan, type KasketPool } from './engine';
@@ -91,10 +91,25 @@ export function useNow() {
 // Image URLs that failed to load this session, so "Find images" can retry those cards.
 const brokenUrls = new Set<string>();
 const brokenListeners = new Set<() => void>();
+// Bumped when the device comes back online, so every thumbnail that failed tries its image again.
+let artTry = 0;
+const artTryListeners = new Set<() => void>();
+const onArtTry = (l: () => void) => (artTryListeners.add(l), () => void artTryListeners.delete(l));
 function markBroken(url: string) {
-  if (brokenUrls.has(url)) return;
+  // Offline, every image the service worker hasn't kept fails: that says nothing about the link, and counting it would
+  // send the card to Find images, which can replace art you pasted.
+  if (brokenUrls.has(url) || !navigator.onLine) return;
   brokenUrls.add(url);
   brokenListeners.forEach((l) => l());
+}
+// A patchy connection fails good links too, so back online they all get another try.
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    artTry++;
+    brokenUrls.clear();
+    brokenListeners.forEach((l) => l());
+    artTryListeners.forEach((l) => l());
+  });
 }
 
 /** Card image URLs that failed to load this session (re-renders when one more fails). */
@@ -112,11 +127,13 @@ const thumb = 'flex-none max-w-none rounded-panel border-2 border-line object-co
 
 export function CardThumb({ card, rule, size = 44 }: { card: Card; rule?: RarityRule; size?: number }) {
   // The URL that failed, rather than a flag reset by an effect: effects run again when a hidden page (Activity) is shown,
-  // which would ask for dead art again each time. A new URL still gets its own try.
+  // which would ask for dead art again each time. A new URL still gets its own try, and so does every URL once the device
+  // is back online.
   const [failed, setFailed] = useState<string | null>(null);
+  const attempt = useSyncExternalStore(onArtTry, () => artTry);
   const style = { width: size, height: size, borderColor: rule?.color };
-  if (card.imageUrl && card.imageUrl !== failed) {
-    return <img className={thumb} style={style} src={card.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => (setFailed(card.imageUrl!), markBroken(card.imageUrl!))} />;
+  if (card.imageUrl && `${attempt} ${card.imageUrl}` !== failed) {
+    return <img className={thumb} style={style} src={card.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => (setFailed(`${attempt} ${card.imageUrl}`), markBroken(card.imageUrl!))} />;
   }
   const initials = card.name
     .split(/[\s,/]+/)

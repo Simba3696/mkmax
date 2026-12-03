@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { execSync } from 'node:child_process';
+import { CARD_ART } from './src/artCache';
 
 /**
  * Short commit id and commit date, shown in Settings so you can tell whether a device has picked up the latest deploy.
@@ -56,8 +57,9 @@ export default defineConfig({
             handler: 'NetworkFirst',
             options: { cacheName: 'catalog', networkTimeoutSeconds: 4, expiration: { maxEntries: 1 } },
           },
+          // The Klash Tower pool's art is left out (see src/artCache.ts), so it can't push your Cards art out of here.
           {
-            urlPattern: /^https:\/\/(static\.wikia\.nocookie\.net|mkmobilebase\.com\/storage)\//,
+            urlPattern: CARD_ART,
             handler: 'CacheFirst',
             options: {
               cacheName: 'card-art',

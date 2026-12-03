@@ -8,6 +8,7 @@ import { nameKey } from '../names';
 import { actions, card, check, glyphBtn, grow, hint, row, rowTitle, subpanel } from '../classes';
 import { CardThumb, Chip, ConfirmButton, useBrokenImageUrls } from '../ui';
 import type { KlashTower } from '../types';
+import { poolArt } from '../artCache';
 
 const note = 'text-muted text-small';
 const EMPTY: KlashTower = { enabled: false, pool: [], pins: {}, season: null };
@@ -93,11 +94,14 @@ export default function TowerView() {
     return m;
   }, [state.cards, state.rarities, catalog]);
   const byKey = useMemo(() => new Map((catalog ?? []).map((c) => [klashKey(c), c])), [catalog]);
-  const thumb = (item: KlashItem, size?: number) => {
+  // Pool rows mark their art so the service worker doesn't keep it (src/artCache.ts); a marked link that fails is a
+  // different link from the one Cards shows, so it falls through to the next image here without touching Cards.
+  const thumb = (item: KlashItem, size?: number, inPool = false) => {
     const hit = byKey.get(klashKey(item));
     const rarityId = hit && appRarityId(hit, state.rarities);
     const rule = state.rarities.find((r) => r.id === rarityId);
-    const imageUrl = [...(ownArt.get(klashKey(item)) ?? []), hit?.image].find((u) => u && !broken.has(u));
+    const urls = [...(ownArt.get(klashKey(item)) ?? []), hit?.image].filter((u): u is string => !!u);
+    const imageUrl = urls.map((u) => (inPool ? poolArt(u) : u)).find((u) => !broken.has(u));
     return <CardThumb card={{ id: '', name: item.name, rarityId: rule?.id ?? '', fusion: 0, guest: false, imageUrl }} rule={rule} size={size} />;
   };
 
@@ -260,9 +264,9 @@ export default function TowerView() {
               {shown.map((c) => (
                 <label key={c.name} className={check}>
                   {/* Named outright, so it reads "Name, no data" rather than the label's text run together. */}
-                  {/* Kept full size on phones too: a long name beside the art would otherwise squeeze it. */}
-                  <input type="checkbox" className="shrink-0" checked={ticked.has(klashKey(c))} onChange={(e) => toggle(c, e.target.checked)} aria-label={noData(c) ? `${c.name}, no data` : c.name} />
-                  {thumb(c, 32)}
+                  {/* Kept full size on phones too (check does it from md up): a long name beside the art would otherwise squeeze it. */}
+                  <input type="checkbox" className="max-md:shrink-0" checked={ticked.has(klashKey(c))} onChange={(e) => toggle(c, e.target.checked)} aria-label={noData(c) ? `${c.name}, no data` : c.name} />
+                  {thumb(c, 32, true)}
                   <span>{c.name}</span>
                   {noData(c) && <Chip tone="muted">no data</Chip>}
                 </label>

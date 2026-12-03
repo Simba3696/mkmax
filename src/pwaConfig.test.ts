@@ -35,3 +35,21 @@ it('keeps the card catalog for offline use, network first', async () => {
   const rule = pwa.options?.workbox?.runtimeCaching?.find((r) => r.urlPattern.test('/mkmax/catalog.json'));
   expect([rule?.handler, rule?.options.networkTimeoutSeconds, rule?.options.expiration?.maxEntries]).toEqual(['NetworkFirst', 4, 1]);
 });
+
+// Generated on 2026-12-03 (/review of PR #24, art cache)
+// Value: protects=card art from MK Mobile Base and the wiki is kept offline, but the Klash Tower pool's marked links
+// aren't, so a season's pool (several hundred cards) can't push the Cards art out of the 500-image store; fails_when=the
+// rule drops the mark check (pool art fills the store again), the mark stops matching what poolArt adds, or plain art
+// stops being kept; why_new=the pool started showing art for every card; seam=the plugin's VitePWA mocked to catch its
+// options; no_claim=the built sw.js or how the browser counts opaque images toward storage
+it('keeps card art offline, but not the Klash Tower pool art', async () => {
+  await import('../vite.config');
+  const { poolArt } = await import('./artCache');
+  const art = 'https://mkmobilebase.com/storage/articles/kameo-mileena-mk1.webp';
+  const wiki = 'https://static.wikia.nocookie.net/x/images/a/ab/Kitana.png/revision/latest?cb=1';
+  const rule = pwa.options?.workbox?.runtimeCaching?.find((r) => r.options.cacheName === 'card-art');
+  const kept = (url: string) => !!rule?.urlPattern.test(url);
+  expect([rule?.options.expiration?.maxEntries, kept(art), kept(wiki), kept(poolArt(art)), kept(poolArt(wiki)), poolArt('https://own.test/a.png')]).toEqual(
+    [500, true, true, false, false, 'https://own.test/a.png'],
+  );
+});

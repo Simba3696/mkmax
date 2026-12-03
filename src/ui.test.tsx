@@ -2,7 +2,7 @@
 import { Activity } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { CardThumb, ConfirmButton, useNow, dayLabel, onMaxedNote } from './ui';
+import { CardThumb, ConfirmButton, useBrokenImageUrls, useNow, dayLabel, onMaxedNote } from './ui';
 import { defaultRarities } from './defaults';
 import type { Card } from './types';
 
@@ -234,6 +234,35 @@ describe('card art that failed to load', () => {
     expect(container.querySelector('img')).toBeNull();
     rerender(<CardThumb card={kitana('https://example.invalid/new.png')} />);
     expect(container.querySelector('img')?.getAttribute('src')).toBe('https://example.invalid/new.png');
+  });
+
+  // Generated on 2026-12-03 (/review of PR #24, broken art)
+  // Value: protects=art that fails while offline isn't counted as a dead link (which would list the card for Find
+  // images, and that can replace art you pasted), and coming back online clears the list and tries every image again;
+  // fails_when=markBroken ignores navigator.onLine, or the online event stops clearing the list or retrying thumbnails
+  // that showed initials; why_new=the Klash pool made many more images load, so a dropped connection marked many;
+  // seam=navigator.onLine stubbed; no_claim=the browser's real online and offline events (dispatched by hand)
+  it('counts art that fails only while online, and tries it again once back online', () => {
+    const urls: ReadonlySet<string>[] = [];
+    function Seen() {
+      urls.push(new Set(useBrokenImageUrls()));
+      return null;
+    }
+    const card = (imageUrl: string): Card => ({ id: 'mileena', name: 'Mileena', rarityId: 'gold', fusion: 2, guest: false, imageUrl });
+    const offlineUrl = 'https://example.invalid/offline.png';
+    const onlineUrl = 'https://example.invalid/online.png';
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const { container, rerender } = render(<><Seen /><CardThumb card={card(offlineUrl)} /></>);
+    act(() => void container.querySelector('img')!.dispatchEvent(new Event('error')));
+    const offline = [container.querySelector('img'), urls.at(-1)!.has(offlineUrl)];
+    onLine.mockReturnValue(true);
+    rerender(<><Seen /><CardThumb card={card(onlineUrl)} /></>);
+    act(() => void container.querySelector('img')!.dispatchEvent(new Event('error')));
+    const online = [container.querySelector('img'), urls.at(-1)!.has(onlineUrl)];
+    act(() => void window.dispatchEvent(new Event('online')));
+    const back = [container.querySelector('img')?.getAttribute('src'), urls.at(-1)!.has(onlineUrl)];
+    onLine.mockRestore();
+    expect([offline, online, back]).toEqual([[null, false], [null, true], [onlineUrl, false]]);
   });
 });
 

@@ -1,0 +1,13 @@
+// Card art the service worker keeps for offline use (vite.config.ts), and the mark that keeps an image out of it.
+//
+// The Klash Tower pool can show art for every card it lists, several hundred, more than that store holds; kept there,
+// they'd push out your Cards art, which then shows as initials offline. So pool rows ask for their art with this mark,
+// which the store skips: offline the pool shows initials instead.
+
+/** Image hosts whose art the service worker keeps, unless the link carries the pool mark. */
+export const CARD_ART = /^https:\/\/(static\.wikia\.nocookie\.net|mkmobilebase\.com\/storage)\/(?!.*[?&]klash-pool(&|$))/;
+
+const HOSTS = /^https:\/\/(static\.wikia\.nocookie\.net|mkmobilebase\.com\/storage)\//;
+
+/** The same image, marked so the service worker doesn't keep it; links it wouldn't keep anyway are left as they are. */
+export const poolArt = (url: string) => (HOSTS.test(url) ? `${url}${url.includes('?') ? '&' : '?'}klash-pool` : url);
