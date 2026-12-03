@@ -2,12 +2,13 @@
 
 ## gstack
 
-This project uses [gstack](https://github.com/garrytan/gstack), installed globally at `~/.claude/skills/gstack`. The full skill list is in the global `~/.claude/CLAUDE.md`.
+This project uses [gstack](https://github.com/garrytan/gstack), installed globally at `~/.claude/skills/gstack` with its 11 core skills (`/office-hours`, `/autoplan`, `/plan-ceo-review`, `/plan-eng-review`, `/review`, `/qa`, `/gstack-ship`, `/careful`, `/freeze`, `/unfreeze` and `/gstack-upgrade`) plus `/browse`. Others (such as `land-and-deploy` or `investigate`) can be added with `./setup --add-include <name>` in that folder (`--include` replaces the saved list instead).
 
+- `/ship` is Claude Code's own review-only command; gstack's ship flow is `/gstack-ship`.
 - Use `/browse` for all web browsing. Never use `mcp__claude-in-chrome__*` tools.
 - Pull requests run `.github/workflows/ci.yml` (lint, tests and a build). Changes reach `main` only as a squash-merged pull request that is up to date with `main` and whose `check` passed (the owner can override on a pull request), and merging deploys. Nobody can push to `main` directly.
-- Typical flow: `/office-hours` or `/spec` to shape an idea, `/plan-eng-review` before building, `/review` before landing, `/qa` to test the running app, `/ship` to open the pull request, `/land-and-deploy` to squash-merge it once `check` passes. `/investigate` for bugs.
-- Merging into `main` deploys, so `/land-and-deploy` is a deploy. `/ship` and `/land-and-deploy` both need `npm run lint`, `npm test` and `npm run build` to pass first.
+- Typical flow: `/office-hours` to shape an idea, `/plan-eng-review` before building, `/review` before landing, `/qa` to test the running app, `/gstack-ship` to open the pull request, then, once `check` passes, squash-merge it (`gh pr merge --squash`) and confirm the deploy with the Deploy status command below.
+- Merging into `main` deploys. `/gstack-ship` and a merge both need `npm run lint`, `npm test` and `npm run build` to pass first.
 
 ## Skill routing
 
@@ -17,17 +18,12 @@ Key routing rules:
 - Product ideas/brainstorming → invoke /office-hours
 - Strategy/scope → invoke /plan-ceo-review
 - Architecture → invoke /plan-eng-review
-- Design system/plan review → invoke /design-consultation or /plan-design-review
 - Full review pipeline → invoke /autoplan
-- Bugs/errors → invoke /investigate
-- QA/testing site behavior → invoke /qa or /qa-only
+- QA/testing site behavior → invoke /qa
 - Code review/diff check → invoke /review
-- Visual polish → invoke /design-review
-- Ship/deploy/PR → invoke /ship or /land-and-deploy
-- Save progress → invoke /context-save
-- Resume context → invoke /context-restore
-- Author a backlog-ready spec/issue → invoke /spec
+- Ship/PR → invoke /gstack-ship; merge and deploy as in the gstack section above
 - MK Mobile patch notes → invoke /patch-notes
+- Plan a change that touches more than one layer → invoke /design-note
 
 ## Health Stack
 
