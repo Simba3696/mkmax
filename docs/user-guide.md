@@ -161,7 +161,7 @@ After a purchase, deleting a pack or card, clearing expired packs, or a card bei
 
 - The bar has **Undo** and ✕ (to close it). They act on the change the bar showed when you pressed them: if pressing one finishes something you were typing (a new tower name) and that puts a new change in the bar, the new one shows instead, for you to undo or close.
 - The 8 seconds only count while MK Max is showing. Switch to another app and back, and the bar shows for the full 8 seconds again.
-- It also appears for saving a pack ("Saved …"), hiding a shop pack ("Hid …"), pasting a list ("Added N cards, updated M"), pasting maxed cards ("Added N to Maxed") or removing one from the Maxed record, switching cards to MK Mobile Base's rarity ("rarity change for N cards"), ending a Realm Klash season early, moving a rarity up or down ("Moved …"), removing a rarity or currency, **Reset weights**, turning a rarity's kards off while it tracks to the kard threshold, turning the Klash tab on or off, and on the Klash tab unticking a card, **Clear pool**, a pin or unpin, **Remove it**, and a new season clearing the pool (ticking a card has no Undo).
+- It also appears for saving a pack ("Saved …"), hiding a shop pack ("Hid …"), pasting a list ("Added N cards, updated M"), pasting maxed cards ("Added N to Maxed") or removing one from the Maxed record, switching cards to MK Mobile Base's rarity ("rarity change for N cards"), **Find images** ("Find images: new art for N cards"; if another Undo showed up while it was looking, it joins that one, which then takes back both), ending a Realm Klash season early, moving a rarity up or down ("Moved …"), removing a rarity or currency, **Reset weights**, turning a rarity's kards off while it tracks to the kard threshold, turning the Klash tab on or off, and on the Klash tab unticking a card, **Clear pool**, a pin or unpin, **Remove it**, and a new season clearing the pool (ticking a card has no Undo).
 - Only the latest change can be undone.
 - Undo puts back the whole app as it was, so anything else you changed while the bar was up (like a balance) is undone too.
 - **Import backup**, **Load sample data**, **Erase everything** and a sync download clear the bar and can't be undone.
@@ -617,7 +617,7 @@ The bottom of Settings shows which version you have and the date of that change,
 ### Offline
 
 - **Works offline:** everything you've entered, the plan, and logging purchases.
-- The event schedule and MK Mobile Base's card list fall back to the last copy the app fetched, also when the connection is so slow it hasn't loaded in 4 seconds. So once the app has been opened online, the [Klash tab](#klash-tab), the rarity fixes and **Completion** on the Maxed page work offline too. Card art you've already seen is kept (up to 500 images, for 90 days), except art MK Mobile Base shows only on a card's own page (a few new Kameos, such as Mileena - Assassin), which isn't kept for offline use.
+- The event schedule and MK Mobile Base's card list fall back to the last copy the app fetched, also when the connection is so slow it hasn't loaded in 4 seconds. So once the app has been opened online, the [Klash tab](#klash-tab), the rarity fixes and **Completion** on the Maxed page work offline too. Card art you've already seen is kept (up to 500 images, for 90 days), except art MK Mobile Base shows only on a card's own page (a few new Kameos, such as Mileena - Assassin), which isn't kept for offline use, and the Klash tab's pool art (see [The season pool](#the-season-pool)).
 - **Needs a connection:** new card art, **Find images** and sync. Sync catches up when you're back online.
 
 ### Updates
@@ -636,6 +636,7 @@ The bottom of Settings shows which version you have and the date of that change,
 - Clears the Klash Tower pool and pins when the schedule shows a new Realm Klash season, with Undo, only while the Klash tab is on.
 - Re-reads the event schedule and the card catalog when you come back after an hour or more, and tries again when you come back if no download has worked yet.
 - Looks for a new version when you come back after half an hour or more (it only brings up the Reload bar).
+- Tries card art that didn't load again when the device comes back online, and when you come back to the app while online (at most every 5 minutes, sooner once an image loads again). See **Image** under [A card on the list](#a-card-on-the-list).
 - Updates countdowns and the plan every minute, and again when you come back to the app after being away for half a minute or more, so a pack that ended while it was in the background stops being planned.
 - Removes cards already at their goal when it loads.
 
