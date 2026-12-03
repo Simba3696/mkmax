@@ -123,20 +123,27 @@ function markBroken(url: string) {
   brokenUrls.add(url);
   brokenListeners.forEach((l) => l());
 }
-// A link that loads works, whatever failed before: Find images stops counting it.
+// A link that loads works, whatever failed before: Find images stops counting it. The Klash tab's list only starts
+// over when the device comes back online, with every thumbnail trying again: dropping one link from it here would
+// send a row back to a link its thumbnail still remembers as failed, which then shows initials.
 function markLoaded(url: string) {
-  if (failedUrls.delete(url)) notifyFailed();
   if (brokenUrls.delete(url)) brokenListeners.forEach((l) => l());
 }
 // A patchy connection fails good links too, so back online they all get another try. Dead links stay counted until
-// their image loads: one that isn't on screen (a hidden tab, a card scrolled away) doesn't try again until it is, and
-// clearing it here would drop the card from Find images meanwhile. The Klash tab starts over from each card's own art.
+// they load: each one is tried again here, on screen or not (a card scrolled away, filtered out or on a hidden tab has
+// no thumbnail to try it), so Find images neither forgets a dead link nor replaces one that works again.
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
     artTry++;
     failedUrls.clear();
     failedListeners.forEach((l) => l());
     artTryListeners.forEach((l) => l());
+    for (const url of brokenUrls) {
+      const img = new Image();
+      img.referrerPolicy = 'no-referrer';
+      img.onload = () => markLoaded(url);
+      img.src = url;
+    }
   });
 }
 

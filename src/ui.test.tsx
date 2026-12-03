@@ -236,6 +236,44 @@ describe('card art that failed to load', () => {
     expect(container.querySelector('img')?.getAttribute('src')).toBe('https://example.invalid/new.png');
   });
 
+  // Generated on 2026-12-03 (/gstack-ship review of the Klash art review fix)
+  // Value: protects=back online, every dead link is tried again even with no thumbnail on screen (a card scrolled away,
+  // filtered out or on a hidden tab): one that loads stops counting, one still dead stays counted; fails_when=the online
+  // event stops checking off-screen links, so Find images keeps (and can replace) a link that works again, or drops one
+  // still dead; why_new=only thumbnails on screen tried their links again; seam=Image stubbed to load or fail by URL;
+  // no_claim=the browser's real image loading
+  it('checks dead links again when back online, even with no thumbnail showing them', async () => {
+    const urls: ReadonlySet<string>[] = [];
+    function Seen() {
+      urls.push(new Set(useBrokenImageUrls()));
+      return null;
+    }
+    const works = 'https://example.invalid/works-again.png';
+    const gone = 'https://example.invalid/still-gone.png';
+    vi.stubGlobal(
+      'Image',
+      class {
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        referrerPolicy = '';
+        set src(url: string) {
+          queueMicrotask(() => (url === works ? this.onload : this.onerror)?.());
+        }
+      },
+    );
+    const card = (id: string, imageUrl: string): Card => ({ id, name: 'Mileena', rarityId: 'gold', fusion: 2, guest: false, imageUrl });
+    const { container, rerender } = render(<><Seen /><CardThumb card={card('a', works)} /><CardThumb card={card('b', gone)} /></>);
+    for (const img of container.querySelectorAll('img')) act(() => void img.dispatchEvent(new Event('error')));
+    // The cards scroll away: no thumbnail shows either link.
+    rerender(<Seen />);
+    // Only these two links: the shared list keeps dead links from other tests in this file.
+    const counted = () => [urls.at(-1)!.has(works), urls.at(-1)!.has(gone)];
+    const before = counted();
+    await act(async () => void window.dispatchEvent(new Event('online')));
+    vi.unstubAllGlobals();
+    expect([before, counted()]).toEqual([[true, true], [false, true]]);
+  });
+
   // Generated on 2026-12-03 (/review of PR #24, broken art; reworked by the /gstack-ship review of its fixes)
   // Value: protects=art that fails while offline isn't counted as a dead link (which would list the card for Find
   // images, and that can replace art you pasted), but counts once it fails again online; coming back online tries every

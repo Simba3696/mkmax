@@ -779,8 +779,8 @@ function CardList() {
   const missingImages = state.cards.filter((c) => needsImage(c) && !waitingForSite(c));
 
   async function findImages() {
-    // The dead links as the lookup starts: coming back online clears the shared list, and a lookup that read it after
-    // that would mark a card with dead art as checked.
+    // The dead links as the lookup starts: an image that loads meanwhile leaves the shared list, and a lookup that read
+    // it after that would mark a card with dead art as checked.
     const brokenUrls = new Set(brokenNow);
     setImgStatus({ busy: true, msg: 'Checking the MK Mobile Base catalog…' });
     try {
@@ -837,7 +837,8 @@ function CardList() {
         for (const { c, m } of art) Object.assign(c, m);
         for (const c of checked) c.imagePage = wikiUrl(c.wikiTitle!);
         updated = art.length;
-      });
+        // With Undo: a link that only failed for a while can be replaced too, and Undo brings it back.
+      }, () => (updated ? `Find images: new art for ${updated} card${updated === 1 ? '' : 's'}` : 'Find images: older art marked as checked'));
       const leftMsg = !left
         ? ''
         : wikiError

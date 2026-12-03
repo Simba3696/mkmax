@@ -1691,6 +1691,22 @@ describe('Cards: the catalog on a screen a sync has changed', () => {
     expect(screen.queryByRole('button', { name: /^Find images/ })).toBeNull();
   });
 
+  // Generated on 2026-12-03 (/gstack-ship review of the Klash art review fix)
+  // Value: protects=Find images' change has Undo, which brings back a pasted link it replaced (one that only failed for
+  // a while can be replaced too), and the Undo bar says what it changed; fails_when=the lookup's update has no undo
+  // label, or the label miscounts; why_new=Find images had no Undo; seam=the image's error event, the grabbed store's
+  // undo stands in for App's Undo bar; no_claim=the wiki lookup
+  it('lets Undo bring back a pasted link Find images replaced', async () => {
+    const dead = 'https://dead.test/liu-undo.png';
+    renderCards([{ id: 'liu', name: 'Liu Kang, Klassic', rarityId: 'diamond', fusion: 2, guest: false, imageUrl: dead }]);
+    fireEvent.error(document.querySelector(`img[src="${dead}"]`)!);
+    fireEvent.click(await screen.findByRole('button', { name: 'Find images (1)' }));
+    await screen.findByText(/^Updated 1 of 1\./);
+    const after = [store.state.cards[0].imageUrl !== dead, store.lastUndo?.label];
+    act(() => store.undo());
+    expect([...after, store.state.cards[0].imageUrl]).toEqual([true, 'Find images: new art for 1 card', dead]);
+  });
+
   // Generated on 2026-10-26 (/ship review, pr-ci run 17)
   // Value: protects=once the catalog is loaded, Find images counts a card with older wiki art only while a tap could
   // help: not when the catalog lists it without art (only the site can), but yes when the catalog has art for it or
