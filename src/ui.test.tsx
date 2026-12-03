@@ -2,7 +2,7 @@
 import { Activity } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { CardThumb, ConfirmButton, useBrokenImageUrls, useNow, dayLabel, onMaxedNote } from './ui';
+import { CardThumb, ConfirmButton, useBrokenImageUrls, useFailedImageUrls, useNow, dayLabel, onMaxedNote } from './ui';
 import { defaultRarities } from './defaults';
 import type { Card } from './types';
 
@@ -234,6 +234,63 @@ describe('card art that failed to load', () => {
     expect(container.querySelector('img')).toBeNull();
     rerender(<CardThumb card={kitana('https://example.invalid/new.png')} />);
     expect(container.querySelector('img')?.getAttribute('src')).toBe('https://example.invalid/new.png');
+  });
+
+  // Generated on 2026-12-04 (/gstack-ship review of the Klash art review fix)
+  // Value: protects=coming back to the app tries failed art again only while online and at most every 5 minutes, so a
+  // link that's really dead isn't fetched (and every failed thumbnail redrawn) on each app switch; fails_when=the
+  // online check or the 5-minute spacing is dropped; why_new=the retry on coming back is new; seam=navigator.onLine,
+  // document.visibilityState and the clock stubbed; no_claim=real visibility changes
+  it('tries again on coming back to the app only while online, and at most every 5 minutes', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2000-01-01T10:00:00Z'));
+    const url = 'https://example.invalid/spaced.png';
+    const card: Card = { id: 'jade', name: 'Jade', rarityId: 'gold', fusion: 2, guest: false, imageUrl: url };
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const { container } = render(<CardThumb card={card} />);
+    const img = () => container.querySelector('img');
+    const fail = () => act(() => void img()!.dispatchEvent(new Event('error')));
+    const comeBack = (at: string) => {
+      vi.setSystemTime(new Date(at));
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+      return !!img();
+    };
+    fail();
+    const offline = comeBack('2000-01-01T10:01:00Z');
+    onLine.mockReturnValue(true);
+    const first = comeBack('2000-01-01T10:02:00Z');
+    fail();
+    const soon = comeBack('2000-01-01T10:04:00Z');
+    const later = comeBack('2000-01-01T10:08:00Z');
+    expect([offline, first, soon, later]).toEqual([false, true, false, true]);
+  });
+
+  // Generated on 2026-12-04 (/gstack-ship review of the Klash art review fix)
+  // Value: protects=images that fail offline tell the Klash tab once a frame, not once each, so an offline pool redraws
+  // once instead of once per thumbnail; fails_when=the once-a-frame flag is dropped or never reset; why_new=the batching
+  // is new; seam=requestAnimationFrame stubbed to run by hand; no_claim=real frame timing
+  it('tells the Klash tab about failed images once a frame', async () => {
+    // A frame an earlier test asked for runs first, so this test starts with none pending.
+    await act(() => new Promise((done) => setTimeout(done, 50)));
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    let renders = 0;
+    function Failed() {
+      useFailedImageUrls();
+      renders++;
+      return null;
+    }
+    const card = (id: string): Card => ({ id, name: 'Sonya', rarityId: 'gold', fusion: 2, guest: false, imageUrl: `https://example.invalid/frame-${id}.png` });
+    const { container } = render(<><Failed /><CardThumb card={card('a')} /><CardThumb card={card('b')} /><CardThumb card={card('c')} /></>);
+    for (const img of container.querySelectorAll('img')) act(() => void img.dispatchEvent(new Event('error')));
+    const asked = frames.length;
+    const before = renders;
+    for (const cb of frames.splice(0)) act(() => cb(0));
+    const once = renders - before;
+    vi.unstubAllGlobals();
+    expect([asked, once]).toEqual([1, 1]);
   });
 
   // Generated on 2026-12-04 (/gstack-ship review of the Klash art review fix)

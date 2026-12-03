@@ -12,6 +12,10 @@ const HOSTS = /^https:\/\/(static\.wikia\.nocookie\.net|mkmobilebase\.com\/stora
 /** Whether a link carries the pool mark: a pool image, never a card's own art. */
 export const isPoolArt = (url: string) => /[?&]klash-pool(&|#|$)/.test(url);
 
+/** A link without the pool mark, for a card's own art: an image address copied from a pool row and pasted keeps it. */
+export const withoutPoolMark = (url: string) =>
+  url.replace(/\?klash-pool(&|(?=#)|$)/, (_m, amp: string) => (amp ? '?' : '')).replace(/&klash-pool(?=&|#|$)/, '');
+
 /** The same image, marked so the service worker doesn't keep it; links it wouldn't keep anyway are left as they are. */
 export function poolArt(url: string) {
   if (!HOSTS.test(url)) return url;

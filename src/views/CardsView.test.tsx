@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { defaultState } from '../defaults';
@@ -7,7 +8,7 @@ import { PlanProvider } from '../planner';
 import { SyncLoop } from '../syncLoop';
 import { wikiUrl } from '../wiki';
 import { loadCatalog } from '../catalog';
-import CardsView from './CardsView';
+import CardsView, { type CardsPage } from './CardsView';
 
 /** Hands the store, as each render sees it, to the test, as any view would use it. */
 function Grab({ onRender }: { onRender: (store: ReturnType<typeof useStore>) => void }) {
@@ -1708,6 +1709,18 @@ describe('Cards: the catalog on a screen a sync has changed', () => {
   });
 
   // Generated on 2026-12-04 (/gstack-ship review of the Klash art review fix)
+  // Value: protects=an image address copied from a Klash pool row and pasted as a card's art loses the pool mark, so
+  // it's kept offline and counted for Find images like any card art; fails_when=the Image box saves the link as pasted;
+  // why_new=pool rows started marking their links; seam=none; no_claim=what the service worker keeps (pwaConfig.test.ts)
+  it('takes the Klash pool mark off a pasted image link', async () => {
+    renderCards([{ id: 'liu', name: 'Liu Kang, Klassic', rarityId: 'diamond', fusion: 2, guest: false }]);
+    fireEvent.click(screen.getByRole('button', { name: 'Image' }));
+    const art = 'https://mkmobilebase.com/storage/articles/liu.webp';
+    fireEvent.change(await screen.findByPlaceholderText('Paste an image URL'), { target: { value: `${art}?klash-pool` } });
+    expect(store.state.cards[0].imageUrl).toBe(art);
+  });
+
+  // Generated on 2026-12-04 (/gstack-ship review of the Klash art review fix)
   // Value: protects=an Undo offered while Find images looks (a change made meanwhile) isn't pushed off the bar: the
   // lookup's change joins it, and that Undo takes back both; fails_when=the lookup's own Undo replaces the newer one, so
   // that change can no longer be undone; why_new=Find images gained an Undo; seam=fetch holds the catalog until
@@ -1718,12 +1731,31 @@ describe('Cards: the catalog on a screen a sync has changed', () => {
       String(url).endsWith('catalog.json') ? new Promise((resolve) => (release = () => resolve(catalogResponse()))) : Promise.reject(new Error('offline')),
     );
     const dead = 'https://dead.test/liu-join.png';
-    renderCards([{ id: 'liu', name: 'Liu Kang, Klassic', rarityId: 'diamond', fusion: 2, guest: false, imageUrl: dead }]);
+    const s = defaultState();
+    s.cards = [{ id: 'liu', name: 'Liu Kang, Klassic', rarityId: 'diamond', fusion: 2, guest: false, imageUrl: dead }];
+    localStorage.setItem('mkmax:v1', JSON.stringify(s));
+    let show!: (sub: CardsPage) => void;
+    function Pages() {
+      const [sub, setSub] = useState<CardsPage>('cards');
+      useEffect(() => void (show = setSub), []);
+      return <CardsView sub={sub} onSub={setSub} />;
+    }
+    render(
+      <StoreProvider>
+        <PlanProvider>
+          <Grab onRender={(x) => (store = x)} />
+          <Pages />
+        </PlanProvider>
+      </StoreProvider>,
+    );
     fireEvent.error(document.querySelector(`img[src="${dead}"]`)!);
     fireEvent.click(await screen.findByRole('button', { name: 'Find images (1)' }));
+    // The card list is hidden (Tower gear) while the other change is made, so only the store sees it.
+    act(() => show('towers'));
     act(() => store.update((d) => void (d.cards[0].fusion = 3), 'Fused Liu Kang'));
     if (release) await act(async () => release!());
-    await screen.findByText(/^Updated 1 of 1\./);
+    await waitFor(() => expect(store.lastUndo?.label).toMatch(/^Find images/));
+    act(() => show('cards'));
     const label = store.lastUndo?.label;
     act(() => store.undo());
     expect([label, store.state.cards[0].fusion, store.state.cards[0].imageUrl]).toEqual(['Find images: new art for 1 card · Fused Liu Kang', 2, dead]);

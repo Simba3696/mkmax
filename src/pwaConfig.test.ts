@@ -55,4 +55,7 @@ it('keeps card art offline, but not the Klash Tower pool art', async () => {
   // A pasted link with a #part: the mark goes before it, since the browser never sends what follows the #.
   expect(poolArt(`${art}#top`)).toBe(`${art}?klash-pool#top`);
   expect(kept(poolArt(`${art}#top`).split('#')[0])).toBe(false);
+  // A pool image's address pasted as a card's own art loses the mark, so it's kept like any card art.
+  const { withoutPoolMark } = await import('./artCache');
+  expect([poolArt(art), poolArt(wiki), `${art}?klash-pool#top`, `${art}?klash-pool&cb=1`].map(withoutPoolMark)).toEqual([art, wiki, `${art}#top`, `${art}?cb=1`]);
 });
