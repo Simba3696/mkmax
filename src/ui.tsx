@@ -95,7 +95,10 @@ const brokenUrls = new Set<string>();
 // Every image URL that failed this session, online or not, so a view with another image to show (the Klash tab) moves
 // on to it, offline too.
 const failedUrls = new Set<string>();
+// Separate listeners, so an offline failure re-renders only the views that read every failure (one per pool thumbnail
+// offline), not Find images' card list, whose dead links didn't change.
 const brokenListeners = new Set<() => void>();
+const failedListeners = new Set<() => void>();
 // Bumped when the device comes back online, so every thumbnail that failed tries its image again.
 let artTry = 0;
 const artTryListeners = new Set<() => void>();
@@ -104,7 +107,9 @@ function markBroken(url: string) {
   const counted = navigator.onLine && !brokenUrls.has(url);
   if (failedUrls.has(url) && !counted) return;
   failedUrls.add(url);
-  if (counted) brokenUrls.add(url);
+  failedListeners.forEach((l) => l());
+  if (!counted) return;
+  brokenUrls.add(url);
   brokenListeners.forEach((l) => l());
 }
 // A patchy connection fails good links too, so back online they all get another try.
@@ -114,25 +119,26 @@ if (typeof window !== 'undefined') {
     brokenUrls.clear();
     failedUrls.clear();
     brokenListeners.forEach((l) => l());
+    failedListeners.forEach((l) => l());
     artTryListeners.forEach((l) => l());
   });
 }
 
-function useImageUrls(urls: ReadonlySet<string>): ReadonlySet<string> {
+function useImageUrls(urls: ReadonlySet<string>, listeners: Set<() => void>): ReadonlySet<string> {
   const [, bump] = useState(0);
   useEffect(() => {
     const l = () => bump((n) => n + 1);
-    brokenListeners.add(l);
-    return () => void brokenListeners.delete(l);
-  }, []);
+    listeners.add(l);
+    return () => void listeners.delete(l);
+  }, [listeners]);
   return urls;
 }
 
 /** Card image URLs that failed to load while online this session (re-renders when one more fails). */
-export const useBrokenImageUrls = () => useImageUrls(brokenUrls);
+export const useBrokenImageUrls = () => useImageUrls(brokenUrls, brokenListeners);
 
 /** Card image URLs that failed to load this session, offline too (re-renders when one more fails). */
-export const useFailedImageUrls = () => useImageUrls(failedUrls);
+export const useFailedImageUrls = () => useImageUrls(failedUrls, failedListeners);
 
 const thumb = 'flex-none max-w-none rounded-panel border-2 border-line object-cover bg-panel-2';
 
