@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { Card, RarityRule } from './types';
 import { ascensionCaps, levelLabel, targetLevel, type KardPlan, type KasketPool } from './engine';
 import { btn, card, chipTone, type ChipTone } from './classes';
+import { isPoolArt } from './artCache';
 
 export function fmt(n: number) {
   if (!isFinite(n)) return '∞';
@@ -115,7 +116,8 @@ function notifyFailed() {
   });
 }
 function markBroken(url: string) {
-  const counted = navigator.onLine && !brokenUrls.has(url);
+  // A Klash pool link (marked) is never a card's own art, so Find images has nothing to do with it.
+  const counted = navigator.onLine && !isPoolArt(url) && !brokenUrls.has(url);
   if (failedUrls.has(url) && !counted) return;
   failedUrls.add(url);
   notifyFailed();
@@ -132,19 +134,26 @@ function markLoaded(url: string) {
 // A patchy connection fails good links too, so back online they all get another try. Dead links stay counted until
 // they load: each one is tried again here, on screen or not (a card scrolled away, filtered out or on a hidden tab has
 // no thumbnail to try it), so Find images neither forgets a dead link nor replaces one that works again.
+function tryArtAgain() {
+  artTry++;
+  failedUrls.clear();
+  failedListeners.forEach((l) => l());
+  artTryListeners.forEach((l) => l());
+  for (const url of brokenUrls) {
+    const img = new Image();
+    img.referrerPolicy = 'no-referrer';
+    img.onload = () => markLoaded(url);
+    img.src = url;
+  }
+}
 if (typeof window !== 'undefined') {
-  window.addEventListener('online', () => {
-    artTry++;
-    failedUrls.clear();
-    failedListeners.forEach((l) => l());
-    artTryListeners.forEach((l) => l());
-    for (const url of brokenUrls) {
-      const img = new Image();
-      img.referrerPolicy = 'no-referrer';
-      img.onload = () => markLoaded(url);
-      img.src = url;
-    }
-  });
+  window.addEventListener('online', tryArtAgain);
+  // The online event isn't the only way back: a page restored from the browser's back-forward cache missed it, and
+  // Wi-Fi that was connected without internet never went offline. So coming back to the app tries again too, if
+  // anything failed.
+  const again = () => navigator.onLine && (failedUrls.size > 0 || brokenUrls.size > 0) && tryArtAgain();
+  window.addEventListener('pageshow', (e) => void (e.persisted && again()));
+  document.addEventListener('visibilitychange', () => void (document.visibilityState === 'visible' && again()));
 }
 
 function useImageUrls(urls: ReadonlySet<string>, listeners: Set<() => void>): ReadonlySet<string> {

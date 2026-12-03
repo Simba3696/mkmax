@@ -236,6 +236,41 @@ describe('card art that failed to load', () => {
     expect(container.querySelector('img')?.getAttribute('src')).toBe('https://example.invalid/new.png');
   });
 
+  // Generated on 2026-12-04 (/gstack-ship review of the Klash art review fix)
+  // Value: protects=a Klash pool link (marked) that fails online is never counted for Find images, which only fixes a
+  // card's own art; coming back to the app (a back-forward cache restore, or the tab shown again) tries failed art again
+  // when the online event never came; fails_when=markBroken counts marked links, or only the online event retries;
+  // why_new=pool links reached the dead-link list, and Wi-Fi without internet never fires online; seam=navigator.onLine
+  // and document.visibilityState stubbed, events dispatched by hand; no_claim=real browser page restores
+  it('leaves pool links out of the dead links, and tries failed art again on coming back to the app', () => {
+    const urls: ReadonlySet<string>[] = [];
+    function Seen() {
+      urls.push(new Set(useBrokenImageUrls()));
+      return null;
+    }
+    const pool = 'https://mkmobilebase.com/storage/articles/pool-only.webp?klash-pool';
+    const offline = 'https://example.invalid/came-back.png';
+    const card = (imageUrl: string): Card => ({ id: 'kitana', name: 'Kitana', rarityId: 'gold', fusion: 2, guest: false, imageUrl });
+    const img = () => container.querySelector('img');
+    const { container, rerender } = render(<><Seen /><CardThumb card={card(pool)} /></>);
+    act(() => void img()!.dispatchEvent(new Event('error')));
+    const poolCounted = urls.at(-1)!.has(pool);
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    rerender(<><Seen /><CardThumb card={card(offline)} /></>);
+    act(() => void img()!.dispatchEvent(new Event('error')));
+    const failed = img();
+    // Online again with no online event (Wi-Fi that never dropped): showing the tab again retries it.
+    onLine.mockReturnValue(true);
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    const shown = img()?.getAttribute('src');
+    act(() => void img()!.dispatchEvent(new Event('error')));
+    // A page restored from the back-forward cache retries too.
+    act(() => void window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })));
+    const restored = img()?.getAttribute('src');
+    expect([poolCounted, failed, shown, restored]).toEqual([false, null, offline, offline]);
+  });
+
   // Generated on 2026-12-03 (/gstack-ship review of the Klash art review fix)
   // Value: protects=back online, every dead link is tried again even with no thumbnail on screen (a card scrolled away,
   // filtered out or on a hidden tab): one that loads stops counting, one still dead stays counted; fails_when=the online

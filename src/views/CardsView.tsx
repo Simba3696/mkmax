@@ -702,7 +702,11 @@ const CARD_SORTS = ['rarity', 'fusion-high', 'fusion-low', 'name'] as const;
 type CardSort = (typeof CARD_SORTS)[number];
 
 function CardList() {
-  const { state, update } = useStore();
+  const { state, update, lastUndo } = useStore();
+  // The Undo showing as of the last render, read when a Find images lookup ends: a lookup takes a while, and an Undo
+  // offered meanwhile (a card deleted) isn't pushed off the bar by it.
+  const undoNow = useRef(lastUndo);
+  useEffect(() => void (undoNow.current = lastUndo), [lastUndo]);
   const { now, ctx } = usePlan();
   // Each tower your gear names, spelled as the first card naming it has it (towerSpellings), so "lin kuei tower" isn't
   // offered beside "Lin Kuei Tower". Cards under a rarity a sync removed are hidden everywhere, so they don't count.
@@ -782,6 +786,7 @@ function CardList() {
     // The dead links as the lookup starts: an image that loads meanwhile leaves the shared list, and a lookup that read
     // it after that would mark a card with dead art as checked.
     const brokenUrls = new Set(brokenNow);
+    const undoAtStart = undoNow.current;
     setImgStatus({ busy: true, msg: 'Checking the MK Mobile Base catalog…' });
     try {
       const items = await loadCatalog();
@@ -837,8 +842,10 @@ function CardList() {
         for (const { c, m } of art) Object.assign(c, m);
         for (const c of checked) c.imagePage = wikiUrl(c.wikiTitle!);
         updated = art.length;
-        // With Undo: a link that only failed for a while can be replaced too, and Undo brings it back.
-      }, () => (updated ? `Find images: new art for ${updated} card${updated === 1 ? '' : 's'}` : 'Find images: older art marked as checked'));
+        // With Undo: a link that only failed for a while can be replaced too, and Undo brings it back. An Undo offered
+        // during the lookup stays: this change joins it, and that Undo takes back both.
+      }, () => (updated ? `Find images: new art for ${updated} card${updated === 1 ? '' : 's'}` : 'Find images: older art marked as checked'),
+      undoNow.current && undoNow.current !== undoAtStart ? { alsoUndo: true } : undefined);
       const leftMsg = !left
         ? ''
         : wikiError

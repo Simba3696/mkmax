@@ -9,6 +9,9 @@ export const CARD_ART = /^https:\/\/(static\.wikia\.nocookie\.net|mkmobilebase\.
 
 const HOSTS = /^https:\/\/(static\.wikia\.nocookie\.net|mkmobilebase\.com\/storage)\//;
 
+/** Whether a link carries the pool mark: a pool image, never a card's own art. */
+export const isPoolArt = (url: string) => /[?&]klash-pool(&|#|$)/.test(url);
+
 /** The same image, marked so the service worker doesn't keep it; links it wouldn't keep anyway are left as they are. */
 export function poolArt(url: string) {
   if (!HOSTS.test(url)) return url;

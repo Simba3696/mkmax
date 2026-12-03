@@ -1707,6 +1707,28 @@ describe('Cards: the catalog on a screen a sync has changed', () => {
     expect([...after, store.state.cards[0].imageUrl]).toEqual([true, 'Find images: new art for 1 card', dead]);
   });
 
+  // Generated on 2026-12-04 (/gstack-ship review of the Klash art review fix)
+  // Value: protects=an Undo offered while Find images looks (a change made meanwhile) isn't pushed off the bar: the
+  // lookup's change joins it, and that Undo takes back both; fails_when=the lookup's own Undo replaces the newer one, so
+  // that change can no longer be undone; why_new=Find images gained an Undo; seam=fetch holds the catalog until
+  // released, a grabbed update stands in for the change; no_claim=the wiki lookup, App's Undo bar
+  it('joins an Undo offered while Find images was looking, instead of replacing it', async () => {
+    let release: (() => void) | undefined;
+    vi.stubGlobal('fetch', (url: string) =>
+      String(url).endsWith('catalog.json') ? new Promise((resolve) => (release = () => resolve(catalogResponse()))) : Promise.reject(new Error('offline')),
+    );
+    const dead = 'https://dead.test/liu-join.png';
+    renderCards([{ id: 'liu', name: 'Liu Kang, Klassic', rarityId: 'diamond', fusion: 2, guest: false, imageUrl: dead }]);
+    fireEvent.error(document.querySelector(`img[src="${dead}"]`)!);
+    fireEvent.click(await screen.findByRole('button', { name: 'Find images (1)' }));
+    act(() => store.update((d) => void (d.cards[0].fusion = 3), 'Fused Liu Kang'));
+    if (release) await act(async () => release!());
+    await screen.findByText(/^Updated 1 of 1\./);
+    const label = store.lastUndo?.label;
+    act(() => store.undo());
+    expect([label, store.state.cards[0].fusion, store.state.cards[0].imageUrl]).toEqual(['Find images: new art for 1 card · Fused Liu Kang', 2, dead]);
+  });
+
   // Generated on 2026-10-26 (/ship review, pr-ci run 17)
   // Value: protects=once the catalog is loaded, Find images counts a card with older wiki art only while a tap could
   // help: not when the catalog lists it without art (only the site can), but yes when the catalog has art for it or
