@@ -52,4 +52,7 @@ it('keeps card art offline, but not the Klash Tower pool art', async () => {
   expect([rule?.options.expiration?.maxEntries, kept(art), kept(wiki), kept(poolArt(art)), kept(poolArt(wiki)), poolArt('https://own.test/a.png')]).toEqual(
     [500, true, true, false, false, 'https://own.test/a.png'],
   );
+  // A pasted link with a #part: the mark goes before it, since the browser never sends what follows the #.
+  expect(poolArt(`${art}#top`)).toBe(`${art}?klash-pool#top`);
+  expect(kept(poolArt(`${art}#top`).split('#')[0])).toBe(false);
 });

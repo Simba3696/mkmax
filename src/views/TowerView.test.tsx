@@ -41,12 +41,16 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   cleanup();
   localStorage.clear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   history.replaceState(null, '', '#');
 });
+
+// The Klash tab hears about failed images once a frame (src/ui.tsx), so a test waits one out.
+const nextFrame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
 
 function renderTower(k: AppState['klashTower'], cards: AppState['cards'] = defaultState().cards) {
   const s = defaultState();
@@ -243,7 +247,7 @@ describe('Klash Tower: the pool and the floors', () => {
     const img = (name: string) => pool.getByLabelText(name).closest('label')!.querySelector('img');
     const before = img('Diamond One')?.getAttribute('src');
     fireEvent.error(img('Diamond One')!);
-    await act(async () => {});
+    await nextFrame();
     const floor5 = screen.getByRole('region', { name: 'Floor 5' });
     expect([
       before,
@@ -280,10 +284,10 @@ describe('Klash Tower: the pool and the floors', () => {
     const floorImg = () => [...screen.getByRole('region', { name: 'Floor 5' }).querySelectorAll('img')].find((i) => i.getAttribute('src')?.includes('one'));
     const before = [poolImg()?.getAttribute('src'), floorImg()?.getAttribute('src')];
     fireEvent.error(poolImg()!);
-    await act(async () => {});
+    await nextFrame();
     const afterPool = [poolImg()?.getAttribute('src'), floorImg()?.getAttribute('src')];
     fireEvent.error(floorImg()!);
-    await act(async () => {});
+    await nextFrame();
     const afterFloor = floorImg()?.getAttribute('src');
     onLine.mockRestore();
     expect([before, afterPool, afterFloor]).toEqual([

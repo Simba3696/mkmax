@@ -1723,6 +1723,23 @@ describe('Cards: the catalog on a screen a sync has changed', () => {
     );
   });
 
+  // Generated on 2026-12-03 (/gstack-ship review of the Klash art review fix)
+  // Value: protects=Find images works from the dead links it started with, so coming back online mid-lookup (which
+  // clears the shared list) doesn't mark a card with dead art as checked; fails_when=the lookup reads the live list after
+  // its first wait; why_new=no test fired the online event during a lookup; seam=the image's error and the window's
+  // online event fired by hand; no_claim=a wiki that answers, the browser's own online detection
+  it('keeps the dead links it started with when the device comes back online mid-lookup', async () => {
+    const dead = 'https://dead.test/nobody-online.png';
+    renderCards([{ id: 'nobody', name: 'Nobody, Old', rarityId: 'diamond', fusion: 2, guest: false, imageUrl: dead, wikiTitle: 'Some Page' }]);
+    fireEvent.error(document.querySelector(`img[src="${dead}"]`)!);
+    fireEvent.click(await screen.findByRole('button', { name: 'Find images (1)' }));
+    act(() => void window.dispatchEvent(new Event('online')));
+    await screen.findByText(
+      /^Updated 0 of 1\. Couldn't reach the MK Mobile wiki \(offline\), so 1 wasn't looked up there\. Try again later\.$/,
+    );
+    expect(store.state.cards[0].imagePage).toBeUndefined();
+  });
+
   // Generated on 2026-10-26 (/ship review, pr-ci run 17)
   // Value: protects=wiki art found for a card the catalog lists without art is saved without marking the card as
   // checked, so the site's art replaces it once the site adds it; fails_when=the wiki art gets its wiki page (the card

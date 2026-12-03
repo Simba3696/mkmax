@@ -103,11 +103,22 @@ const failedListeners = new Set<() => void>();
 let artTry = 0;
 const artTryListeners = new Set<() => void>();
 const onArtTry = (l: () => void) => (artTryListeners.add(l), () => void artTryListeners.delete(l));
+// Offline, every pool thumbnail the service worker hasn't kept fails, each in its own event: telling the Klash tab once
+// a frame, not once per image, keeps it from redrawing several hundred rows dozens of times in a row.
+let failedQueued = false;
+function notifyFailed() {
+  if (failedQueued) return;
+  failedQueued = true;
+  requestAnimationFrame(() => {
+    failedQueued = false;
+    failedListeners.forEach((l) => l());
+  });
+}
 function markBroken(url: string) {
   const counted = navigator.onLine && !brokenUrls.has(url);
   if (failedUrls.has(url) && !counted) return;
   failedUrls.add(url);
-  failedListeners.forEach((l) => l());
+  notifyFailed();
   if (!counted) return;
   brokenUrls.add(url);
   brokenListeners.forEach((l) => l());

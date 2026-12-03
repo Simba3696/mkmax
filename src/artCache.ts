@@ -5,9 +5,16 @@
 // which the store skips: offline the pool shows initials instead.
 
 /** Image hosts whose art the service worker keeps, unless the link carries the pool mark. */
-export const CARD_ART = /^https:\/\/(static\.wikia\.nocookie\.net|mkmobilebase\.com\/storage)\/(?!.*[?&]klash-pool(&|$))/;
+export const CARD_ART = /^https:\/\/(static\.wikia\.nocookie\.net|mkmobilebase\.com\/storage)\/(?!.*[?&]klash-pool(&|#|$))/;
 
 const HOSTS = /^https:\/\/(static\.wikia\.nocookie\.net|mkmobilebase\.com\/storage)\//;
 
 /** The same image, marked so the service worker doesn't keep it; links it wouldn't keep anyway are left as they are. */
-export const poolArt = (url: string) => (HOSTS.test(url) ? `${url}${url.includes('?') ? '&' : '?'}klash-pool` : url);
+export function poolArt(url: string) {
+  if (!HOSTS.test(url)) return url;
+  // The mark goes before any #part: the browser never sends what follows the #, so a mark there wouldn't reach the
+  // service worker.
+  const hash = url.indexOf('#');
+  const [path, part] = hash < 0 ? [url, ''] : [url.slice(0, hash), url.slice(hash)];
+  return `${path}${path.includes('?') ? '&' : '?'}klash-pool${part}`;
+}
