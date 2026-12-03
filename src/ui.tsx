@@ -136,7 +136,7 @@ function markLoaded(url: string) {
 // no thumbnail to try it), so Find images neither forgets a dead link nor replaces one that works again.
 let lastTry = -Infinity;
 function tryArtAgain() {
-  lastTry = Date.now();
+  lastTry = performance.now();
   artTry++;
   failedUrls.clear();
   failedListeners.forEach((l) => l());
@@ -154,8 +154,21 @@ if (typeof window !== 'undefined') {
   // Wi-Fi that was connected without internet never went offline. So coming back to the app tries again too, if
   // anything failed: always after a restore, otherwise at most every 5 minutes, since a link that's really dead fails
   // again every time and a phone comes back to the app all day.
-  const again = (spaced: boolean) =>
-    navigator.onLine && (failedUrls.size > 0 || brokenUrls.size > 0) && !(spaced && Date.now() - lastTry < 5 * 60_000) && tryArtAgain();
+  // Inside the 5 minutes it tests quietly instead: a few failed links, loaded off screen (after signing in to a Wi-Fi
+  // portal they load now), and only if one does is everything tried again. Timed by the page's own clock, which never
+  // goes back.
+  const again = (spaced: boolean) => {
+    if (!navigator.onLine || (failedUrls.size === 0 && brokenUrls.size === 0)) return;
+    const since = performance.now() - lastTry;
+    if (!spaced || since < 0 || since >= 5 * 60_000) return void tryArtAgain();
+    let loaded = false;
+    for (const url of [...brokenUrls, ...failedUrls].slice(0, 6)) {
+      const img = new Image();
+      img.referrerPolicy = 'no-referrer';
+      img.onload = () => void (!loaded && (loaded = true) && tryArtAgain());
+      img.src = url;
+    }
+  };
   window.addEventListener('pageshow', (e) => void (e.persisted && again(false)));
   document.addEventListener('visibilitychange', () => void (document.visibilityState === 'visible' && again(true)));
 }

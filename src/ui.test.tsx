@@ -238,12 +238,25 @@ describe('card art that failed to load', () => {
 
   // Generated on 2026-12-04 (/gstack-ship review of the Klash art review fix)
   // Value: protects=coming back to the app tries failed art again only while online and at most every 5 minutes, so a
-  // link that's really dead isn't fetched (and every failed thumbnail redrawn) on each app switch; fails_when=the
-  // online check or the 5-minute spacing is dropped; why_new=the retry on coming back is new; seam=navigator.onLine,
-  // document.visibilityState and the clock stubbed; no_claim=real visibility changes
-  it('tries again on coming back to the app only while online, and at most every 5 minutes', () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2000-01-01T10:00:00Z'));
+  // link that's really dead isn't fetched (and every failed thumbnail redrawn) on each app switch, but inside the 5
+  // minutes a quiet check finds art that loads now (signed in to a Wi-Fi portal) and tries everything again;
+  // fails_when=the online check, the spacing or the quiet check is dropped; why_new=the retry on coming back is new;
+  // seam=navigator.onLine, document.visibilityState, the page clock and Image stubbed; no_claim=real visibility changes
+  it('tries again on coming back to the app only while online, at most every 5 minutes unless art loads again', async () => {
+    let loads = false;
+    vi.stubGlobal(
+      'Image',
+      class {
+        onload: (() => void) | null = null;
+        referrerPolicy = '';
+        set src(_url: string) {
+          if (loads) queueMicrotask(() => this.onload?.());
+        }
+      },
+    );
+    // The page clock far past any real one, so no other test's last try counts.
+    const clock = vi.spyOn(performance, 'now');
+    const minute = 60_000;
     const url = 'https://example.invalid/spaced.png';
     const card: Card = { id: 'jade', name: 'Jade', rarityId: 'gold', fusion: 2, guest: false, imageUrl: url };
     const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
@@ -251,19 +264,25 @@ describe('card art that failed to load', () => {
     const { container } = render(<CardThumb card={card} />);
     const img = () => container.querySelector('img');
     const fail = () => act(() => void img()!.dispatchEvent(new Event('error')));
-    const comeBack = (at: string) => {
-      vi.setSystemTime(new Date(at));
-      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    const comeBack = async (minutes: number) => {
+      clock.mockReturnValue(1e12 + minutes * minute);
+      await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
       return !!img();
     };
     fail();
-    const offline = comeBack('2000-01-01T10:01:00Z');
+    const offline = await comeBack(1);
     onLine.mockReturnValue(true);
-    const first = comeBack('2000-01-01T10:02:00Z');
+    const first = await comeBack(2);
     fail();
-    const soon = comeBack('2000-01-01T10:04:00Z');
-    const later = comeBack('2000-01-01T10:08:00Z');
-    expect([offline, first, soon, later]).toEqual([false, true, false, true]);
+    const soon = await comeBack(4);
+    // Still inside the 5 minutes, but the art loads now: everything is tried again.
+    loads = true;
+    const signedIn = await comeBack(5);
+    loads = false;
+    fail();
+    const later = await comeBack(11);
+    vi.unstubAllGlobals();
+    expect([offline, first, soon, signedIn, later]).toEqual([false, true, false, true, true]);
   });
 
   // Generated on 2026-12-04 (/gstack-ship review of the Klash art review fix)
@@ -316,8 +335,10 @@ describe('card art that failed to load', () => {
     rerender(<><Seen /><CardThumb card={card(offline)} /></>);
     act(() => void img()!.dispatchEvent(new Event('error')));
     const failed = img();
-    // Online again with no online event (Wi-Fi that never dropped): showing the tab again retries it.
+    // Online again with no online event (Wi-Fi that never dropped): showing the tab again retries it. The page clock
+    // far past any real one, so no other test's last try counts.
     onLine.mockReturnValue(true);
+    vi.spyOn(performance, 'now').mockReturnValue(3e12);
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     act(() => void document.dispatchEvent(new Event('visibilitychange')));
     const shown = img()?.getAttribute('src');
