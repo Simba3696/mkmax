@@ -7,6 +7,9 @@ on:
   schedule:
     - cron: '30 17 * * *'
   workflow_dispatch:
+  # A pull request runs the build job only (the deploy job skips it), so gstack's pre-ship check gets a run of this
+  # workflow's build on the pull request's own commit; without one it can't clear a change for merging.
+  pull_request:
 
 # Each job gets only what it needs: the build, which runs npm ci and so the dependencies' install scripts, gets no
 # token that can publish; only the deploy job has one. The deploy still publishes whatever the build uploads, so this
@@ -14,8 +17,9 @@ on:
 permissions:
   contents: read
 
+# Pull request runs get a group of their own, so one never cancels a deploy that's under way (or is cancelled by one).
 concurrency:
-  group: pages
+  group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.ref) || 'pages' }}
   cancel-in-progress: true
 
 jobs:
@@ -80,6 +84,8 @@ jobs:
 
   deploy:
     needs: build
+    # Only main publishes. This also skips the fallback job on a pull request, which is fine: nothing was published.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     # Past deploy-pages' own 10-minute wait, so a slow Pages rollout fails with its message rather than this limit's.
     timeout-minutes: 15

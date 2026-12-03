@@ -29,7 +29,13 @@ type Job = {
   outputs?: Record<string, unknown>;
   'continue-on-error'?: unknown;
 };
-type Workflow = { on: unknown; permissions?: unknown; defaults?: unknown; jobs: Record<string, Job> };
+type Workflow = {
+  on: unknown;
+  permissions?: unknown;
+  defaults?: unknown;
+  concurrency?: { group?: unknown; 'cancel-in-progress'?: unknown };
+  jobs: Record<string, Job>;
+};
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const read = (file: string): Workflow => parse(readFileSync(file, 'utf8'));
@@ -201,6 +207,8 @@ describe('.github/workflows/deploy.yml', () => {
   // or shell, or the deploy workflow or the fallback job getting a defaults block, and either download step getting an
   // if:, continue-on-error or its own shell, the build job an if: or defaults, or the report moving after the live
   // copy is fetched, or the deploy job getting an if: (skipping it skips the fallback job too) or continue-on-error.
+  // Changed on 2026-12-03 (pull request runs of this workflow): the deploy job skips pull requests and nothing else;
+  // a pull request publishes nothing, so there is no older copy to report, and every run that publishes still can.
   it('fails the run after publishing when a download fell back', () => {
     const { build, fallback } = deploy.jobs;
     const report = 'echo "fell_back=true" >> "$GITHUB_OUTPUT"';
@@ -234,7 +242,31 @@ describe('.github/workflows/deploy.yml', () => {
       [[undefined, true, undefined, undefined, undefined]],
       undefined,
       [undefined, undefined, undefined],
-      [undefined, undefined],
+      ["github.event_name != 'pull_request'", undefined],
+    ]);
+  });
+
+  // Generated on 2026-12-03 (pull request runs of this workflow)
+  // Value: protects=a pull request runs this workflow's build on its own commit without publishing or cancelling a
+  // deploy, while main, the daily run and a dispatch keep sharing one group so a newer deploy replaces an older one;
+  // fails_when=the pull_request trigger is dropped or filtered, the pull request group falls back to pages (a PR push
+  // cancels a deploy under way), the deploy group changes, or the deploy job's condition stops naming pull requests;
+  // why_new=the workflow only ran on main before; seam=none; no_claim=that GitHub evaluates the expressions (seen on
+  // the pull request's checks and the next deploy)
+  it('builds pull requests without publishing or cancelling a deploy', () => {
+    const group = String(deploy.concurrency?.group);
+    expect([
+      filtersOf(deploy.on, 'pull_request'),
+      filtersOf(deploy.on, 'push'),
+      group.replace(/\s+/g, ' '),
+      deploy.concurrency?.['cancel-in-progress'],
+      deploy.jobs.deploy?.if,
+    ]).toEqual([
+      null,
+      { branches: ['main'] },
+      "${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.ref) || 'pages' }}",
+      true,
+      "github.event_name != 'pull_request'",
     ]);
   });
 });
