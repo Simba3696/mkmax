@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { noChange, useStore } from '../store';
 import { usePlan } from '../planner';
-import { appRarityId, findInCatalog, loadCatalog, useCatalogVersion, type CatalogItem } from '../catalog';
+import { appRarityId, findInCatalog, loadCatalog, useCatalogVersion, wantsCatalogImage, type CatalogItem } from '../catalog';
 import { buildTower, klashKey, pinFloors, type FloorPlan, type FloorRule, type KlashItem, type Tower } from '../klash';
 import { seasonEnd } from '../engine';
 import { nameKey } from '../names';
@@ -83,7 +83,8 @@ export default function TowerView() {
     if (!catalog) return m;
     for (const c of state.cards) {
       const hit = c.imageUrl ? findInCatalog(c, state.rarities.find((r) => r.id === c.rarityId), catalog) : undefined;
-      if (!hit) continue;
+      // Wiki art MK Mobile Base's is about to replace on Cards (wantsCatalogImage) gives way to it here too.
+      if (!hit || (wantsCatalogImage(c) && hit.image)) continue;
       const urls = m.get(klashKey(hit)) ?? [];
       if (nameKey(hit.name) === nameKey(c.name)) urls.unshift(c.imageUrl!);
       else urls.push(c.imageUrl!);
@@ -259,7 +260,8 @@ export default function TowerView() {
               {shown.map((c) => (
                 <label key={c.name} className={check}>
                   {/* Named outright, so it reads "Name, no data" rather than the label's text run together. */}
-                  <input type="checkbox" checked={ticked.has(klashKey(c))} onChange={(e) => toggle(c, e.target.checked)} aria-label={noData(c) ? `${c.name}, no data` : c.name} />
+                  {/* Kept full size on phones too: a long name beside the art would otherwise squeeze it. */}
+                  <input type="checkbox" className="shrink-0" checked={ticked.has(klashKey(c))} onChange={(e) => toggle(c, e.target.checked)} aria-label={noData(c) ? `${c.name}, no data` : c.name} />
                   {thumb(c, 32)}
                   <span>{c.name}</span>
                   {noData(c) && <Chip tone="muted">no data</Chip>}
@@ -294,9 +296,6 @@ export default function TowerView() {
         Your Realm Klash defence, built from this season's pool: the strongest team on floor 5, then down to floor 1, each with a Kameo and gear. Pin a card to keep it on a floor.
         {k.season && ` This pool is for the season ending ${new Date(k.season).toLocaleDateString()}; a new season clears it.`}
       </p>
-      {/* The pool comes first below lg, so its search is at the top rather than under all 5 floors; on wide screens it's the
-          right-hand column. It sits in the same place with or without floors, so ticking the first card doesn't rebuild it
-          (which would drop keyboard focus and reopen folded groups). */}
       {/* Above the pool, so phones see it first rather than under every pool group. */}
       {k.pool.length > 0 && tower!.missing.length > 0 && (
         <div className={`${hint} mb-[0.8rem]`}>
@@ -306,6 +305,9 @@ export default function TowerView() {
           <button onClick={() => dropMissing(tower!.missing)}>Remove {tower!.missing.length === 1 ? 'it' : 'them'}</button>
         </div>
       )}
+      {/* The pool comes first below lg, so its search is at the top rather than under all 5 floors; on wide screens it's the
+          right-hand column. It sits in the same place with or without floors, so ticking the first card doesn't rebuild it
+          (which would drop keyboard focus and reopen folded groups). */}
       <div className={k.pool.length ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:gap-5 lg:items-start' : undefined}>
         <div className={k.pool.length ? 'lg:col-start-2 lg:row-start-1' : undefined}>{pool}</div>
         {k.pool.length > 0 && (
