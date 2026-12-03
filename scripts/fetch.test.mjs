@@ -144,6 +144,7 @@ const many = [
   'squad-renamed',
   'squad-characters-gone',
   'squad-few-missing',
+  'page-art',
 ].includes(change);
 function pageOf(url, current) {
   const silver = (n) => ({ title: 'Silver ' + n, slug: 'silver-' + n, tags: [{ slug: 'silver' }] });
@@ -171,6 +172,8 @@ function pageOf(url, current) {
   const pages = Number.isInteger(lastPage) ? lastPage : 0;
   const total = pages * perPage + (unfinished ? newCards : 0) + (change === 'skipped-item' ? 1 : 0);
   if (change === 'kameo-only-suffix' && String(url).includes('/kameos/')) data[0] = { ...data[0], title: 'Kameo' };
+  // The first Kameo on each page comes without art from the API; its page answers below.
+  if (change === 'page-art' && String(url).includes('/kameos/')) delete data[0].image_url;
   // Kameo titles as the site writes them ("Baraka - Klassic Kameo").
   if (change === 'thumbs' && String(url).includes('/kameos/')) data[0].title += ' Kameo';
   return { data, total };
@@ -269,6 +272,14 @@ globalThis.fetch = async (url, opts = {}) => {
     const partner = many ? 'card-2-0' : 'card-2';
     const html = 'Pair with <a href="/en/category/characters/' + partner + '">Card 2</a>.';
     return ok({ data: { editorial_guide: { sections: change === 'articles-empty' ? [] : [{ key: 'best_teams', html }] } } });
+  }
+  // A card page, as the site serves it: card-1-0's main card image goes through the site's resizer; any other page has
+  // no card image.
+  if (at.startsWith('https://mkmobilebase.com/en/category/')) {
+    const img = at.endsWith('/card-1-0')
+      ? '<img alt="Card 1" class="mk-kameo-card__image" src="/_ipx/f_webp&amp;q_80/images/kameo/Card_1.webp-1.webp">'
+      : '<img alt="" src="/images/class/outworld.png">';
+    return { ok: true, status: 200, text: async () => '<html><body>' + img + '</body></html>' };
   }
   if (at.startsWith('https://mortalkombat-mobile.fandom.com/')) return change === 'wiki-down' ? failed : ok(wiki(at));
   if (at.endsWith('/events.json')) return ok({ seasons: [] });
@@ -548,6 +559,30 @@ describe('download scripts', () => {
       restMatched: characters.filter((i) => i.team).every((i) => i.attack === 50000),
       slotless: slotless.length > 0 && slotless.length < gear.length / 10,
     }).toEqual({ missing: true, missingBare: true, restMatched: true, slotless: true });
+  }, 45_000);
+
+  // Generated on 2026-12-03 (Kameo art from the card page)
+  // Value: protects=a card the API sends no art for (Mileena - Assassin, Noob Saibot - MK1) gets the file its page
+  // shows, not the resizer address in front of it, and a page without a card image leaves the card without art;
+  // fails_when=the page fallback goes, keeps the /_ipx/ prefix or the &amp;, takes an image that isn't the card's, or
+  // asks for the page without a time limit; why_new=every card in the stand-in had art from the API; seam=none
+  // (STUB_CHANGE only changes the stand-in's answers); no_claim=that the site keeps this page layout
+  it("take a card's art from its page when the API sends none", () => {
+    const root = scratchRepo('fetch-catalog.mjs');
+    const { status, stderr } = spawnOnline(root, 'fetch-catalog.mjs', 'page-art');
+    const items = status ? [] : JSON.parse(readFileSync(join(root, 'public', 'catalog.json'), 'utf8')).items;
+    const art = (slug) => items.find((i) => i.kind === 'kameo' && i.slug === slug)?.image;
+    const pages = requestsOf(stderr).filter((r) => r.url.includes('/en/category/'));
+    expect([status, art('card-1-0'), art('card-2-0'), art('card-1-1'), pages]).toEqual([
+      0,
+      'https://mkmobilebase.com/images/kameo/Card_1.webp-1.webp',
+      undefined,
+      'https://img.test/1-1',
+      [
+        { url: 'https://mkmobilebase.com/en/category/kameos/card-1-0', limited: true },
+        { url: 'https://mkmobilebase.com/en/category/kameos/card-2-0', limited: true },
+      ],
+    ]);
   }, 45_000);
 
   // Generated on 2026-10-26 (/ship coverage audit, pr-ci run 17)

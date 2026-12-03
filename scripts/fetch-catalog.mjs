@@ -144,6 +144,30 @@ for (const [category, kind] of [['characters', 'character'], ['equipment', 'equi
     catalog.push(card);
   }
 }
+// A card the API sends no art for can still have it on its page: the site draws some (new Kameos such as Mileena -
+// Assassin) from its own image files, which only the page names. The page's main card image goes through the site's
+// resizer (/_ipx/<options>/images/...); the file behind it is kept. A few pages a run, one at a time, within the same
+// limits as every other request; a page that fails or has no such image leaves the card without art, as before.
+const PAGE_ART_PER_RUN = 10;
+const PAGE_PATH = { character: 'characters', equipment: 'equipment', kameo: 'kameos' };
+async function pageArt(card) {
+  const url = `https://mkmobilebase.com/en/category/${PAGE_PATH[card.kind]}/${encodeURIComponent(card.slug)}`;
+  const res = await fetch(url, { headers: { ...HEADERS, Accept: 'text/html' }, signal: AbortSignal.timeout(REQUEST_MS) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const tag = (await res.text()).match(/<img\b[^>]*\bclass="[^"]*\bmk-(?:kameo-)?card__image\b[^"]*"[^>]*>/)?.[0];
+  const src = tag?.match(/\bsrc="([^"]+)"/)?.[1]?.replaceAll('&amp;', '&');
+  const file = src?.match(/^(?:\/_ipx\/[^/]+)?(\/images\/[A-Za-z0-9_./-]+\.(?:webp|png|jpe?g))$/)?.[1];
+  return file ? `https://mkmobilebase.com${file}` : undefined;
+}
+for (const card of catalog.filter((c) => !c.image).slice(0, PAGE_ART_PER_RUN)) {
+  if (Date.now() >= DEADLINE - ARTICLES_STOP_MS) break;
+  try {
+    const image = await pageArt(card);
+    if (image) card.image = image;
+  } catch (e) {
+    console.warn(`page art: ${card.slug}: ${e.message}`);
+  }
+}
 // Every card has art and a rarity today, so many without means the API renamed those fields; failing keeps the deployed
 // catalog rather than shipping cards without them. A tenth of the whole catalog catches a kind losing them; art is also
 // counted per kind and rarity (more than a tenth and more than 3), so a small group can't hide in the whole catalog.
