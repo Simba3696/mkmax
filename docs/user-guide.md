@@ -617,7 +617,7 @@ The bottom of Settings shows which version you have and the date of that change,
 ### Offline
 
 - **Works offline:** everything you've entered, the plan, and logging purchases.
-- The event schedule and MK Mobile Base's card list fall back to the last copy the app fetched, also when the connection is so slow it hasn't loaded in 4 seconds. So once the app has been opened online, the [Klash tab](#klash-tab), the rarity fixes and **Completion** on the Maxed page work offline too. Card art you've already seen is kept (up to 500 images, for 90 days).
+- The event schedule and MK Mobile Base's card list fall back to the last copy the app fetched, also when the connection is so slow it hasn't loaded in 4 seconds. So once the app has been opened online, the [Klash tab](#klash-tab), the rarity fixes and **Completion** on the Maxed page work offline too. Card art you've already seen is kept (up to 500 images, for 90 days), except art MK Mobile Base shows only on a card's own page (a few new Kameos, such as Mileena - Assassin), which isn't kept for offline use.
 - **Needs a connection:** new card art, **Find images** and sync. Sync catches up when you're back online.
 
 ### Updates
