@@ -269,10 +269,11 @@ describe('Klash Tower: the pool and the floors', () => {
   // Generated on 2026-12-03 (/gstack-ship review of the Klash art review fix)
   // Value: protects=offline, art that fails gives way to MK Mobile Base's (cached) art on the floors as in the pool, and a
   // failed marked pool link leaves the floor's unmarked link alone; fails_when=the Klash tab reads only failures counted
-  // online, or the pool checks failures against the unmarked link; why_new=the other art test runs online with art on
-  // a host the pool doesn't mark; seam=navigator.onLine stubbed, the img error event fired by hand; no_claim=the real
-  // service worker cache or the browser's own offline detection
-  it('falls back to MK Mobile Base art offline too, keeping pool and floor failures apart', async () => {
+  // online, or the pool checks failures against the unmarked link, or coming back online leaves rows on their fallback;
+  // why_new=the other art test runs online with art on a host the pool doesn't mark; seam=navigator.onLine stubbed, the
+  // img error and window online events fired by hand; no_claim=the real service worker cache or the browser's own
+  // offline detection
+  it('falls back to MK Mobile Base art offline too, keeping pool and floor failures apart, and starts over online', async () => {
     const own = 'https://mkmobilebase.com/storage/articles/one.webp';
     const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     renderTower({ enabled: true, pool: ['character:diamond one'], pins: {}, season: '2026-01-24T11:00' }, [
@@ -289,11 +290,16 @@ describe('Klash Tower: the pool and the floors', () => {
     fireEvent.error(floorImg()!);
     await nextFrame();
     const afterFloor = floorImg()?.getAttribute('src');
-    onLine.mockRestore();
-    expect([before, afterPool, afterFloor]).toEqual([
+    // Back online, both rows start over from the card's own art.
+    onLine.mockReturnValue(true);
+    act(() => void window.dispatchEvent(new Event('online')));
+    await nextFrame();
+    const backOnline = [poolImg()?.getAttribute('src'), floorImg()?.getAttribute('src')];
+    expect([before, afterPool, afterFloor, backOnline]).toEqual([
       [`${own}?klash-pool`, own],
       ['https://art.test/one.png', own],
       'https://art.test/one.png',
+      [`${own}?klash-pool`, own],
     ]);
   });
 

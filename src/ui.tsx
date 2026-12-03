@@ -123,13 +123,18 @@ function markBroken(url: string) {
   brokenUrls.add(url);
   brokenListeners.forEach((l) => l());
 }
-// A patchy connection fails good links too, so back online they all get another try.
+// A link that loads works, whatever failed before: Find images stops counting it.
+function markLoaded(url: string) {
+  if (failedUrls.delete(url)) notifyFailed();
+  if (brokenUrls.delete(url)) brokenListeners.forEach((l) => l());
+}
+// A patchy connection fails good links too, so back online they all get another try. Dead links stay counted until
+// their image loads: one that isn't on screen (a hidden tab, a card scrolled away) doesn't try again until it is, and
+// clearing it here would drop the card from Find images meanwhile. The Klash tab starts over from each card's own art.
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
     artTry++;
-    brokenUrls.clear();
     failedUrls.clear();
-    brokenListeners.forEach((l) => l());
     failedListeners.forEach((l) => l());
     artTryListeners.forEach((l) => l());
   });
@@ -161,7 +166,7 @@ export function CardThumb({ card, rule, size = 44 }: { card: Card; rule?: Rarity
   const attempt = useSyncExternalStore(onArtTry, () => artTry);
   const style = { width: size, height: size, borderColor: rule?.color };
   if (card.imageUrl && `${attempt} ${card.imageUrl}` !== failed) {
-    return <img className={thumb} style={style} src={card.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => (setFailed(`${attempt} ${card.imageUrl}`), markBroken(card.imageUrl!))} />;
+    return <img className={thumb} style={style} src={card.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onLoad={() => markLoaded(card.imageUrl!)} onError={() => (setFailed(`${attempt} ${card.imageUrl}`), markBroken(card.imageUrl!))} />;
   }
   const initials = card.name
     .split(/[\s,/]+/)

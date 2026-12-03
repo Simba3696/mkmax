@@ -236,13 +236,15 @@ describe('card art that failed to load', () => {
     expect(container.querySelector('img')?.getAttribute('src')).toBe('https://example.invalid/new.png');
   });
 
-  // Generated on 2026-12-03 (/review of PR #24, broken art)
+  // Generated on 2026-12-03 (/review of PR #24, broken art; reworked by the /gstack-ship review of its fixes)
   // Value: protects=art that fails while offline isn't counted as a dead link (which would list the card for Find
-  // images, and that can replace art you pasted), and coming back online clears the list and tries every image again;
-  // fails_when=markBroken ignores navigator.onLine, or the online event stops clearing the list or retrying thumbnails
-  // that showed initials; why_new=the Klash pool made many more images load, so a dropped connection marked many;
-  // seam=navigator.onLine stubbed; no_claim=the browser's real online and offline events (dispatched by hand)
-  it('counts art that fails only while online, and tries it again once back online', () => {
+  // images, and that can replace art you pasted), but counts once it fails again online; coming back online tries every
+  // image again, and a dead link stays counted until its image loads (one off screen doesn't retry meanwhile);
+  // fails_when=markBroken ignores navigator.onLine, an offline failure hides a later online one, the online event stops
+  // retrying thumbnails or clears the dead links, or a loaded image stays counted; why_new=the Klash pool made many more
+  // images load, so a dropped connection marked many; seam=navigator.onLine stubbed; no_claim=the browser's real online
+  // and offline events and image loads (dispatched by hand)
+  it('counts art that fails only while online, tries it again once back online, and forgets it once it loads', () => {
     const urls: ReadonlySet<string>[] = [];
     function Seen() {
       urls.push(new Set(useBrokenImageUrls()));
@@ -251,18 +253,33 @@ describe('card art that failed to load', () => {
     const card = (imageUrl: string): Card => ({ id: 'mileena', name: 'Mileena', rarityId: 'gold', fusion: 2, guest: false, imageUrl });
     const offlineUrl = 'https://example.invalid/offline.png';
     const onlineUrl = 'https://example.invalid/online.png';
+    const img = () => container.querySelector('img');
     const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     const { container, rerender } = render(<><Seen /><CardThumb card={card(offlineUrl)} /></>);
-    act(() => void container.querySelector('img')!.dispatchEvent(new Event('error')));
-    const offline = [container.querySelector('img'), urls.at(-1)!.has(offlineUrl)];
+    act(() => void img()!.dispatchEvent(new Event('error')));
+    const offline = [img(), urls.at(-1)!.has(offlineUrl)];
+    // Back online, the same link tries again and fails again: now it counts.
     onLine.mockReturnValue(true);
-    rerender(<><Seen /><CardThumb card={card(onlineUrl)} /></>);
-    act(() => void container.querySelector('img')!.dispatchEvent(new Event('error')));
-    const online = [container.querySelector('img'), urls.at(-1)!.has(onlineUrl)];
     act(() => void window.dispatchEvent(new Event('online')));
-    const back = [container.querySelector('img')?.getAttribute('src'), urls.at(-1)!.has(onlineUrl)];
-    onLine.mockRestore();
-    expect([offline, online, back]).toEqual([[null, false], [null, true], [onlineUrl, false]]);
+    const retried = img()?.getAttribute('src');
+    act(() => void img()!.dispatchEvent(new Event('error')));
+    const again = [img(), urls.at(-1)!.has(offlineUrl)];
+    rerender(<><Seen /><CardThumb card={card(onlineUrl)} /></>);
+    act(() => void img()!.dispatchEvent(new Event('error')));
+    const online = [img(), urls.at(-1)!.has(onlineUrl)];
+    // Another reconnect tries it again but still counts it until it loads.
+    act(() => void window.dispatchEvent(new Event('online')));
+    const back = [img()?.getAttribute('src'), urls.at(-1)!.has(onlineUrl)];
+    act(() => void img()!.dispatchEvent(new Event('load')));
+    const loaded = urls.at(-1)!.has(onlineUrl);
+    expect([offline, retried, again, online, back, loaded]).toEqual([
+      [null, false],
+      offlineUrl,
+      [null, true],
+      [null, true],
+      [onlineUrl, true],
+      false,
+    ]);
   });
 });
 
