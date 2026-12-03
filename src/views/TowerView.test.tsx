@@ -11,7 +11,7 @@ import type { AppState } from '../types';
 // A small catalog: 3 Diamond and 3 Gold fighters with stats, a Kameo of each rarity and one weapon.
 const fighter = (name: string, rarity: string, attack: number) => ({ kind: 'character', name, rarity, slug: name, attack, health: 0, tags: [] });
 const items = [
-  fighter('Diamond One', 'diamond', 90),
+  { ...fighter('Diamond One', 'diamond', 90), image: 'https://art.test/one.png' },
   fighter('Diamond Two', 'diamond', 80),
   fighter('Diamond Three', 'diamond', 70),
   fighter('Gold One', 'gold', 30),
@@ -46,8 +46,9 @@ afterEach(() => {
   history.replaceState(null, '', '#');
 });
 
-function renderTower(k: AppState['klashTower']) {
+function renderTower(k: AppState['klashTower'], cards: AppState['cards'] = defaultState().cards) {
   const s = defaultState();
+  s.cards = cards;
   s.realmKlashSeasonEnd = '2026-01-24T11:00';
   s.klashTower = k;
   localStorage.setItem('mkmax:v1', JSON.stringify(s));
@@ -135,16 +136,85 @@ describe('Klash Tower: the pool and the floors', () => {
   });
 
   // Value: protects=the pool search matches words in any order, opens the groups it finds cards in, and hides groups with
-  // no match; fails_when=search becomes a plain substring match ("one diamond" finds nothing) or a group stays folded
-  // while searching; why_new=no test types in the search box; seam=fetch serves a small catalog; no_claim=nameKey
+  // no match; ✕ clears it, keeps focus in the box and leaves groups opened by hand open; fails_when=search becomes a plain
+  // substring match ("one diamond" finds nothing), a group stays folded while searching, or clearing folds a group the
+  // user opened; why_new=no test types in the search box; seam=fetch serves a small catalog; no_claim=nameKey
   // spelling rules (names.test.ts)
   it('searches the pool by words in any order', async () => {
     renderTower({ enabled: true, pool: [], pins: {}, season: null });
     const pool = within(await screen.findByRole('region', { name: 'Season pool' }));
+    const group = (label: RegExp) => pool.getByText(label).closest('details') as HTMLDetailsElement;
+    fireEvent.click(pool.getByText(/^Diamond Kameos/));
+    await act(async () => {}); // the toggle event
     fireEvent.change(pool.getByLabelText('Search the pool'), { target: { value: 'ONE  diamond' } });
     expect(pool.getByLabelText('Diamond One')).toBeTruthy();
     expect([pool.queryByLabelText('Diamond Two'), pool.queryByLabelText('Gold One'), pool.queryByText(/^Gold characters/)]).toEqual([null, null, null]);
     expect((pool.getByText(/^Diamond characters/).closest('details') as HTMLDetailsElement).open).toBe(true);
+    fireEvent.click(pool.getByLabelText('Clear the search'));
+    await act(async () => {});
+    expect([(pool.getByLabelText('Search the pool') as HTMLInputElement).value, pool.queryByLabelText('Clear the search')]).toEqual(['', null]);
+    expect(document.activeElement).toBe(pool.getByLabelText('Search the pool'));
+    // Clearing folds the groups the search opened, and leaves the one opened by hand open.
+    expect([group(/^Diamond characters/).open, group(/^Gold characters/).open, group(/^Diamond Kameos/).open]).toEqual([false, false, true]);
+    // A group opened by hand, then folded during a search, opens again for the next search.
+    fireEvent.click(pool.getByText(/^Diamond characters/));
+    await act(async () => {});
+    const search = (value: string) => fireEvent.change(pool.getByLabelText('Search the pool'), { target: { value } });
+    search('two');
+    fireEvent.click(pool.getByText(/^Diamond characters/));
+    await act(async () => {});
+    expect(group(/^Diamond characters/).open).toBe(false);
+    search('');
+    await act(async () => {});
+    search('two');
+    expect(group(/^Diamond characters/).open).toBe(true);
+    // Folded and opened again by hand during a search, it stays open when the search is cleared.
+    fireEvent.click(pool.getByText(/^Diamond characters/));
+    await act(async () => {});
+    fireEvent.click(pool.getByText(/^Diamond characters/));
+    await act(async () => {});
+    search('');
+    await act(async () => {});
+    expect(group(/^Diamond characters/).open).toBe(true);
+  });
+
+  // Value: protects=ticking the first card keeps the pool's checkboxes in place, so keyboard focus and folded groups
+  // survive; fails_when=the pool sits in a different wrapper with and without floors; why_new=the floors now come after
+  // the pool; seam=fetch serves a small catalog; no_claim=floor contents (other tests)
+  it('keeps the pool in place when the first card is ticked', async () => {
+    renderTower({ enabled: true, pool: [], pins: {}, season: null });
+    const pool = within(await screen.findByRole('region', { name: 'Season pool' }));
+    fireEvent.click(pool.getByText(/^Diamond characters/));
+    await act(async () => {});
+    const box = pool.getByLabelText('Diamond One');
+    fireEvent.click(box);
+    await act(async () => {});
+    expect(screen.getByLabelText('Diamond One')).toBe(box);
+  });
+
+  // Value: protects=pool and floor rows show the card art Cards shows: your own card's first, else MK Mobile Base's, else
+  // initials; fails_when=the art is missing, or the catalog's replaces art you pasted; why_new=rows had no art;
+  // seam=fetch serves a small catalog; no_claim=broken-image fallback (CardThumb, ui.test.tsx)
+  it('shows your own card art first, then MK Mobile Base art, in the pool and on the floors', async () => {
+    const own = { id: 'c1', name: 'Diamond Two', rarityId: 'diamond', fusion: 3, guest: false, imageUrl: 'https://own.test/two.png' };
+    // Named with a variant MK Mobile Base leaves off, which Cards matches by its base name.
+    const variant = { id: 'c2', name: 'Gold One, Nightmare', rarityId: 'gold', fusion: 3, guest: false, imageUrl: 'https://own.test/gold-one.png' };
+    // Also named by base name only: Diamond Two's own exact-name art comes first, whatever the card order.
+    const twoVariant = { id: 'c3', name: 'Diamond Two, Klassic', rarityId: 'diamond', fusion: 3, guest: false, imageUrl: 'https://own.test/two-klassic.png' };
+    renderTower({ enabled: true, pool: ['character:diamond one', 'character:diamond two'], pins: {}, season: '2026-01-24T11:00' }, [twoVariant, own, variant]);
+    const pool = within(await screen.findByRole('region', { name: 'Season pool' }));
+    fireEvent.click(pool.getByText(/^Diamond characters/));
+    fireEvent.click(pool.getByText(/^Gold characters/));
+    const art = (name: string) => pool.getByLabelText(name).closest('label')!.querySelector('img')?.getAttribute('src');
+    expect([art('Diamond One'), art('Diamond Two'), art('Diamond Three'), art('Gold One')]).toEqual([
+      'https://art.test/one.png',
+      'https://own.test/two.png',
+      undefined,
+      'https://own.test/gold-one.png',
+    ]);
+    expect(pool.getByLabelText('Diamond Three').closest('label')!.textContent).toContain('DT');
+    const floor5 = screen.getByRole('region', { name: 'Floor 5' });
+    expect([...floor5.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual(['https://art.test/one.png', 'https://own.test/two.png']);
   });
 
   // Value: protects=a ticked card the catalog no longer lists is reported and can be removed, never silently dropped;
