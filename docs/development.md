@@ -13,6 +13,8 @@ npm run events    # refresh public/events.json from MK Mobile Base
 npx knip          # unused files, exports and dependencies (a dev tool; not run in CI)
 ```
 
+`knip.json` tells knip that `jq`, which the deploy status test in `src/workflows.test.ts` runs, is a system tool rather than a missing package, so `npx knip` passes on a clean tree.
+
 ## Linting
 
 `npm run lint` runs [oxlint](https://oxc.rs/docs/guide/usage/linter) with `.oxlintrc.json` and fails on warnings as well as errors (`--deny-warnings`), so a missed hook dependency can't merge. Both workflows run it before the tests: `ci.yml` on every pull request and `deploy.yml` before every deploy. It's oxlint rather than ESLint because typescript-eslint doesn't support TypeScript 7 yet. The config turns on the correctness rules plus `rules-of-hooks` and `exhaustive-deps`. It turns off `react/refs`, because the app uses the "latest ref" pattern (a ref updated during render so effects see the newest callback) on purpose, and `react/set-state-in-effect`.
