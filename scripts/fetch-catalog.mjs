@@ -144,23 +144,36 @@ for (const [category, kind] of [['characters', 'character'], ['equipment', 'equi
     catalog.push(card);
   }
 }
-// Every card has art and a rarity today, so many without means the API renamed those fields; failing keeps the deployed
-// catalog rather than shipping cards without them. A tenth of the whole catalog catches a kind losing them; art is also
-// counted per kind and rarity (more than a tenth and more than 3), so a small group can't hide in the whole catalog.
-// A new card or two the site hasn't finished (no art or rarity yet) fails neither, and cards with no rarity yet aren't
-// a group of their own there: they're all new, so a game update's worth would fail every deploy until the site
-// finishes them, and the tenth of the whole catalog already limits them.
-for (const key of ['image', 'rarity']) {
-  const missing = catalog.filter((c) => !c[key]).length;
-  if (missing > catalog.length / 10) throw new Error(`catalog: ${missing} of ${catalog.length} items have no ${key}`);
+// A card the API sends no art for can still have it on its page: the site draws some (new Kameos such as Mileena -
+// Assassin) from its own image files, which only the page names. The page's main card image goes through the site's
+// resizer (/_ipx/<options>/images/...); the file behind it is kept. The pages are read after the best-teams guides
+// (below), so they can't use the guides' time.
+const PAGE_ART_PER_RUN = 10;
+const PAGE_PATH = { character: 'characters', equipment: 'equipment', kameo: 'kameos' };
+// The class each kind's page gives its own main card image. Only that kind's class counts, as a whole word (so
+// mk-card__image--placeholder, data-class= or another kind's card shown on the page don't).
+const CARD_CLASS = { character: 'mk-card__image', equipment: 'mk-gear-card__image', kameo: 'mk-kameo-card__image' };
+const cardImages = (kind) => new RegExp(`<img\\b[^>]*?\\sclass="(?:[^"]*\\s)?${CARD_CLASS[kind]}(?:\\s[^"]*)?"[^>]*>`, 'g');
+/** A link to one of MK Mobile Base's own image files (no resizer in front, no way out of /images/), or undefined. */
+const siteFile = (url) =>
+  typeof url === 'string' && /^https:\/\/mkmobilebase\.com\/images\/[A-Za-z0-9_./-]+\.(?:webp|png|jpe?g)$/.test(url) && !url.includes('..')
+    ? url
+    : undefined;
+/** The card's art from its page; throws, with the reason, when the page fails or doesn't show exactly one card image. */
+async function pageArt(card) {
+  const url = `https://mkmobilebase.com/en/category/${PAGE_PATH[card.kind]}/${encodeURIComponent(card.slug)}`;
+  const res = await fetch(url, { headers: { ...HEADERS, Accept: 'text/html' }, signal: AbortSignal.timeout(REQUEST_MS) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  // A removed or renamed card's page can send us somewhere else, whose card image isn't this card's.
+  if (res.redirected) throw new Error(`the page moved to ${res.url}`);
+  const tags = (await res.text()).match(cardImages(card.kind)) ?? [];
+  // Several would be a grid of other cards, not this card's own image (and a changed layout should say so).
+  if (tags.length !== 1) throw new Error(tags.length ? `${tags.length} card images on the page` : 'no card image on the page');
+  const src = tags[0].match(/\ssrc="([^"]+)"/)?.[1];
+  const image = siteFile(`https://mkmobilebase.com${src?.replace(/^\/_ipx\/[^/]+(?=\/images\/)/, '') ?? ''}`);
+  if (!image || !src.startsWith('/')) throw new Error("the card image is not one of the site's own image files");
+  return image;
 }
-for (const [group, cards] of Map.groupBy(catalog.filter((c) => c.rarity), (c) => `${c.kind} ${c.rarity}`)) {
-  const missing = cards.filter((c) => !c.image).length;
-  if (tooMany(missing, cards.length)) {
-    throw new Error(`catalog: ${missing} of ${cards.length} ${group} cards have no image`);
-  }
-}
-
 // Klash Tower data from MK Mobile Base. Its lists share no ids with the catalog (gear is "royal_e_h" in one and
 // "royalguards_emerald_haze" in another), so cards are matched by name, the same way the app matches them. The squad
 // builder's own rarity says "diamond" for every character, so rarity keeps coming from the catalog's tags above. Its
@@ -312,6 +325,46 @@ if (collapsed(foundTeams, hadTeams, 3)) {
     if (partners.length) c.bestTeams = partners;
     else delete c.bestTeams;
     c.teamsAt = today;
+  }
+}
+
+// Page art (pageArt, above) for cards the API sends none for, up to PAGE_ART_PER_RUN pages a run and none in the last
+// minute before the deadline. Cards never given page art go first, and among each, Kameos (the cards this is for) before
+// characters and gear; a card whose page fails, or isn't asked this run, keeps the earlier copy's page art, checked the
+// same way as fresh art.
+const earlierPageArt = (c) => siteFile(before(c)?.image);
+const KIND_ORDER = { kameo: 0, character: 1, equipment: 2 };
+const needArt = catalog
+  .filter((c) => !c.image)
+  .sort((a, b) => Number(!!earlierPageArt(a)) - Number(!!earlierPageArt(b)) || KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
+for (const [i, card] of needArt.entries()) {
+  let image;
+  if (i < PAGE_ART_PER_RUN && Date.now() < DEADLINE - ARTICLES_STOP_MS) {
+    try {
+      image = await pageArt(card);
+    } catch (e) {
+      console.warn(`page art: ${card.slug}: ${e.message}`);
+    }
+  }
+  image ??= earlierPageArt(card);
+  if (image) card.image = image;
+}
+
+// Every card has art and a rarity today, so many without means the API renamed those fields; failing keeps the deployed
+// catalog rather than shipping cards without them. A tenth of the whole catalog catches a kind losing them; art is also
+// counted per kind and rarity (more than a tenth and more than 3), so a small group can't hide in the whole catalog.
+// A new card or two the site hasn't finished (no art or rarity yet) fails neither, and cards with no rarity yet aren't
+// a group of their own there: they're all new, so a game update's worth would fail every deploy until the site
+// finishes them, and the tenth of the whole catalog already limits them. Checked after page art, so a card its page gave
+// art to counts as having some.
+for (const key of ['image', 'rarity']) {
+  const missing = catalog.filter((c) => !c[key]).length;
+  if (missing > catalog.length / 10) throw new Error(`catalog: ${missing} of ${catalog.length} items have no ${key}`);
+}
+for (const [group, cards] of Map.groupBy(catalog.filter((c) => c.rarity), (c) => `${c.kind} ${c.rarity}`)) {
+  const missing = cards.filter((c) => !c.image).length;
+  if (tooMany(missing, cards.length)) {
+    throw new Error(`catalog: ${missing} of ${cards.length} ${group} cards have no image`);
   }
 }
 

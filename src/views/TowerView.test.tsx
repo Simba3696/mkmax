@@ -19,6 +19,8 @@ const items = [
   fighter('Gold Three', 'gold', 10),
   { kind: 'kameo', name: 'Diamond Kameo', rarity: 'diamond', slug: 'dk', class: ['Outworld'], tags: [] },
   { kind: 'equipment', name: 'Rare Blade', rarity: 'rare', slug: 'rb', slot: 'weapon', tags: [] },
+  // Gear MK Mobile Base gives no slot: listed with "no data".
+  { kind: 'equipment', name: 'Rare Charm', rarity: 'rare', slug: 'rc', tags: [] },
   // A fighter and the Kameo of its exact version, for the pin picker's same-version rule.
   fighter('Kabal Black Dragon', 'diamond', 60),
   { kind: 'kameo', name: 'Kabal - Black Dragon', rarity: 'diamond', slug: 'kbd', class: ['Black Dragon'], tags: [] },
@@ -39,12 +41,16 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   cleanup();
   localStorage.clear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   history.replaceState(null, '', '#');
 });
+
+// The Klash tab hears about failed images once a frame (src/ui.tsx), so a test waits one out.
+const nextFrame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
 
 function renderTower(k: AppState['klashTower'], cards: AppState['cards'] = defaultState().cards) {
   const s = defaultState();
@@ -215,6 +221,98 @@ describe('Klash Tower: the pool and the floors', () => {
     expect(pool.getByLabelText('Diamond Three').closest('label')!.textContent).toContain('DT');
     const floor5 = screen.getByRole('region', { name: 'Floor 5' });
     expect([...floor5.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual(['https://art.test/one.png', 'https://own.test/two.png']);
+  });
+
+  // Generated on 2026-12-03 (/review of PR #24)
+  // Value: protects=your own art that fails to load gives way to MK Mobile Base's, older wiki art gives way to MK
+  // Mobile Base's as on Cards, pool rows mark MK Mobile Base links so the offline store skips them while floor rows
+  // don't, and gear with no data is named "Name, no data"; fails_when=the broken-image check, the wiki-art rule or the
+  // pool mark is dropped from the art, or the checkbox loses its "no data" name; why_new=the PR's art test covered only
+  // working art, and no pool item lacked data; seam=fetch serves a small catalog, the img error event is fired by hand;
+  // no_claim=what the service worker does with the mark (pwaConfig.test.ts)
+  it('falls back to MK Mobile Base art, marks pool art, and names cards with no data', async () => {
+    const dead = 'https://own.test/one-dead.png';
+    const base = (n: string) => ({ name: n, rarityId: 'diamond', fusion: 3, guest: false });
+    const cards = [
+      { id: 'c1', ...base('Diamond One'), imageUrl: dead },
+      // Older wiki art (a wiki title, no image page) for a card MK Mobile Base has no art for: kept.
+      { id: 'c3', ...base('Diamond Three'), imageUrl: 'https://wiki.test/three.png', wikiTitle: 'Diamond Three' },
+      // Art from MK Mobile Base's own storage, which the offline store keeps unless marked.
+      { id: 'c2', ...base('Diamond Two'), imageUrl: 'https://mkmobilebase.com/storage/articles/two.webp' },
+    ];
+    renderTower({ enabled: true, pool: ['character:diamond one', 'character:diamond two'], pins: {}, season: '2026-01-24T11:00' }, cards);
+    const pool = within(await screen.findByRole('region', { name: 'Season pool' }));
+    fireEvent.click(pool.getByText(/^Diamond characters/));
+    fireEvent.click(pool.getByText(/^Rare gear/));
+    const img = (name: string) => pool.getByLabelText(name).closest('label')!.querySelector('img');
+    const before = img('Diamond One')?.getAttribute('src');
+    fireEvent.error(img('Diamond One')!);
+    await nextFrame();
+    const floor5 = screen.getByRole('region', { name: 'Floor 5' });
+    expect([
+      before,
+      img('Diamond One')?.getAttribute('src'),
+      img('Diamond Three')?.getAttribute('src'),
+      img('Diamond Two')?.getAttribute('src'),
+      [...floor5.querySelectorAll('img')].map((i) => i.getAttribute('src')).at(-1),
+      !!pool.queryByLabelText('Rare Charm, no data'),
+    ]).toEqual([
+      dead,
+      'https://art.test/one.png',
+      'https://wiki.test/three.png',
+      'https://mkmobilebase.com/storage/articles/two.webp?klash-pool',
+      'https://mkmobilebase.com/storage/articles/two.webp',
+      true,
+    ]);
+  });
+
+  // Generated on 2026-12-03 (/gstack-ship review of the Klash art review fix)
+  // Value: protects=offline, art that fails gives way to MK Mobile Base's (cached) art on the floors as in the pool, and a
+  // failed marked pool link leaves the floor's unmarked link alone; fails_when=the Klash tab reads only failures counted
+  // online, or the pool checks failures against the unmarked link, or coming back online leaves rows on their fallback;
+  // why_new=the other art test runs online with art on a host the pool doesn't mark; seam=navigator.onLine stubbed, the
+  // img error and window online events fired by hand; no_claim=the real service worker cache or the browser's own
+  // offline detection
+  it('falls back to MK Mobile Base art offline too, keeping pool and floor failures apart, and starts over online', async () => {
+    const own = 'https://mkmobilebase.com/storage/articles/one.webp';
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    renderTower({ enabled: true, pool: ['character:diamond one'], pins: {}, season: '2026-01-24T11:00' }, [
+      { id: 'c1', name: 'Diamond One', rarityId: 'diamond', fusion: 3, guest: false, imageUrl: own },
+    ]);
+    const pool = within(await screen.findByRole('region', { name: 'Season pool' }));
+    fireEvent.click(pool.getByText(/^Diamond characters/));
+    const poolImg = () => pool.getByLabelText('Diamond One').closest('label')!.querySelector('img');
+    const floorImg = () => [...screen.getByRole('region', { name: 'Floor 5' }).querySelectorAll('img')].find((i) => i.getAttribute('src')?.includes('one'));
+    const before = [poolImg()?.getAttribute('src'), floorImg()?.getAttribute('src')];
+    fireEvent.error(poolImg()!);
+    await nextFrame();
+    const afterPool = [poolImg()?.getAttribute('src'), floorImg()?.getAttribute('src')];
+    fireEvent.error(floorImg()!);
+    await nextFrame();
+    const afterFloor = floorImg()?.getAttribute('src');
+    // Back online, both rows start over from the card's own art.
+    onLine.mockReturnValue(true);
+    act(() => void window.dispatchEvent(new Event('online')));
+    await nextFrame();
+    const backOnline = [poolImg()?.getAttribute('src'), floorImg()?.getAttribute('src')];
+    expect([before, afterPool, afterFloor, backOnline]).toEqual([
+      [`${own}?klash-pool`, own],
+      ['https://art.test/one.png', own],
+      'https://art.test/one.png',
+      [`${own}?klash-pool`, own],
+    ]);
+  });
+
+  // Generated on 2026-12-03 (/review of PR #24)
+  // Value: protects=older wiki art gives way to MK Mobile Base's art when the site has some, as Cards replaces it;
+  // fails_when=the wantsCatalogImage check is dropped from the pool art; why_new=no test had wiki art; seam=fetch
+  // serves a small catalog; no_claim=Cards' own replacement of the stored link (CardsView tests)
+  it("shows MK Mobile Base art in place of your card's older wiki art", async () => {
+    const wiki = { id: 'c1', name: 'Diamond One', rarityId: 'diamond', fusion: 3, guest: false, imageUrl: 'https://wiki.test/one.png', wikiTitle: 'Diamond One' };
+    renderTower({ enabled: true, pool: [], pins: {}, season: null }, [wiki]);
+    const pool = within(await screen.findByRole('region', { name: 'Season pool' }));
+    fireEvent.click(pool.getByText(/^Diamond characters/));
+    expect(pool.getByLabelText('Diamond One').closest('label')!.querySelector('img')?.getAttribute('src')).toBe('https://art.test/one.png');
   });
 
   // Value: protects=a ticked card the catalog no longer lists is reported and can be removed, never silently dropped;

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { defaultState } from '../defaults';
@@ -7,7 +8,7 @@ import { PlanProvider } from '../planner';
 import { SyncLoop } from '../syncLoop';
 import { wikiUrl } from '../wiki';
 import { loadCatalog } from '../catalog';
-import CardsView from './CardsView';
+import CardsView, { type CardsPage } from './CardsView';
 
 /** Hands the store, as each render sees it, to the test, as any view would use it. */
 function Grab({ onRender }: { onRender: (store: ReturnType<typeof useStore>) => void }) {
@@ -1691,6 +1692,75 @@ describe('Cards: the catalog on a screen a sync has changed', () => {
     expect(screen.queryByRole('button', { name: /^Find images/ })).toBeNull();
   });
 
+  // Generated on 2026-12-03 (/gstack-ship review of the Klash art review fix)
+  // Value: protects=Find images' change has Undo, which brings back a pasted link it replaced (one that only failed for
+  // a while can be replaced too), and the Undo bar says what it changed; fails_when=the lookup's update has no undo
+  // label, or the label miscounts; why_new=Find images had no Undo; seam=the image's error event, the grabbed store's
+  // undo stands in for App's Undo bar; no_claim=the wiki lookup
+  it('lets Undo bring back a pasted link Find images replaced', async () => {
+    const dead = 'https://dead.test/liu-undo.png';
+    renderCards([{ id: 'liu', name: 'Liu Kang, Klassic', rarityId: 'diamond', fusion: 2, guest: false, imageUrl: dead }]);
+    fireEvent.error(document.querySelector(`img[src="${dead}"]`)!);
+    fireEvent.click(await screen.findByRole('button', { name: 'Find images (1)' }));
+    await screen.findByText(/^Updated 1 of 1\./);
+    const after = [store.state.cards[0].imageUrl !== dead, store.lastUndo?.label];
+    act(() => store.undo());
+    expect([...after, store.state.cards[0].imageUrl]).toEqual([true, 'Find images: new art for 1 card', dead]);
+  });
+
+  // Generated on 2026-12-04 (/gstack-ship review of the Klash art review fix)
+  // Value: protects=an image address copied from a Klash pool row and pasted as a card's art loses the pool mark, so
+  // it's kept offline and counted for Find images like any card art; fails_when=the Image box saves the link as pasted;
+  // why_new=pool rows started marking their links; seam=none; no_claim=what the service worker keeps (pwaConfig.test.ts)
+  it('takes the Klash pool mark off a pasted image link', async () => {
+    renderCards([{ id: 'liu', name: 'Liu Kang, Klassic', rarityId: 'diamond', fusion: 2, guest: false }]);
+    fireEvent.click(screen.getByRole('button', { name: 'Image' }));
+    const art = 'https://mkmobilebase.com/storage/articles/liu.webp';
+    fireEvent.change(await screen.findByPlaceholderText('Paste an image URL'), { target: { value: `${art}?klash-pool` } });
+    expect(store.state.cards[0].imageUrl).toBe(art);
+  });
+
+  // Generated on 2026-12-04 (/gstack-ship review of the Klash art review fix)
+  // Value: protects=an Undo offered while Find images looks (a change made meanwhile) isn't pushed off the bar: the
+  // lookup's change joins it, and that Undo takes back both; fails_when=the lookup's own Undo replaces the newer one, so
+  // that change can no longer be undone; why_new=Find images gained an Undo; seam=fetch holds the catalog until
+  // released, a grabbed update stands in for the change; no_claim=the wiki lookup, App's Undo bar
+  it('joins an Undo offered while Find images was looking, instead of replacing it', async () => {
+    let release: (() => void) | undefined;
+    vi.stubGlobal('fetch', (url: string) =>
+      String(url).endsWith('catalog.json') ? new Promise((resolve) => (release = () => resolve(catalogResponse()))) : Promise.reject(new Error('offline')),
+    );
+    const dead = 'https://dead.test/liu-join.png';
+    const s = defaultState();
+    s.cards = [{ id: 'liu', name: 'Liu Kang, Klassic', rarityId: 'diamond', fusion: 2, guest: false, imageUrl: dead }];
+    localStorage.setItem('mkmax:v1', JSON.stringify(s));
+    let show!: (sub: CardsPage) => void;
+    function Pages() {
+      const [sub, setSub] = useState<CardsPage>('cards');
+      useEffect(() => void (show = setSub), []);
+      return <CardsView sub={sub} onSub={setSub} />;
+    }
+    render(
+      <StoreProvider>
+        <PlanProvider>
+          <Grab onRender={(x) => (store = x)} />
+          <Pages />
+        </PlanProvider>
+      </StoreProvider>,
+    );
+    fireEvent.error(document.querySelector(`img[src="${dead}"]`)!);
+    fireEvent.click(await screen.findByRole('button', { name: 'Find images (1)' }));
+    // The card list is hidden (Tower gear) while the other change is made, so only the store sees it.
+    act(() => show('towers'));
+    act(() => store.update((d) => void (d.cards[0].fusion = 3), 'Fused Liu Kang'));
+    if (release) await act(async () => release!());
+    await waitFor(() => expect(store.lastUndo?.label).toMatch(/^Find images/));
+    act(() => show('cards'));
+    const label = store.lastUndo?.label;
+    act(() => store.undo());
+    expect([label, store.state.cards[0].fusion, store.state.cards[0].imageUrl]).toEqual(['Find images: new art for 1 card · Fused Liu Kang', 2, dead]);
+  });
+
   // Generated on 2026-10-26 (/ship review, pr-ci run 17)
   // Value: protects=once the catalog is loaded, Find images counts a card with older wiki art only while a tap could
   // help: not when the catalog lists it without art (only the site can), but yes when the catalog has art for it or
@@ -1721,6 +1791,25 @@ describe('Cards: the catalog on a screen a sync has changed', () => {
     await screen.findByText(
       /^Updated 0 of 1\. Couldn't reach the MK Mobile wiki \(offline\), so 1 wasn't looked up there\. Try again later\.$/,
     );
+  });
+
+  // Generated on 2026-12-03 (/gstack-ship review of the Klash art review fix)
+  // Value: protects=Find images works from the dead links it started with, so an image that loads mid-lookup (which
+  // takes it off the shared list) doesn't turn the lookup into marking that card as checked; fails_when=the lookup reads
+  // the live list after its first wait; why_new=no test changed the list during a lookup; seam=the image's error and load
+  // and the window's online event fired by hand; no_claim=a wiki that answers, the browser's own online detection
+  it('keeps the dead links it started with when one loads mid-lookup', async () => {
+    const dead = 'https://dead.test/nobody-online.png';
+    renderCards([{ id: 'nobody', name: 'Nobody, Old', rarityId: 'diamond', fusion: 2, guest: false, imageUrl: dead, wikiTitle: 'Some Page' }]);
+    fireEvent.error(document.querySelector(`img[src="${dead}"]`)!);
+    fireEvent.click(await screen.findByRole('button', { name: 'Find images (1)' }));
+    // Back online the image tries again and this time loads, mid-lookup: the shared list forgets it.
+    act(() => void window.dispatchEvent(new Event('online')));
+    act(() => void document.querySelector(`img[src="${dead}"]`)!.dispatchEvent(new Event('load')));
+    await screen.findByText(
+      /^Updated 0 of 1\. Couldn't reach the MK Mobile wiki \(offline\), so 1 wasn't looked up there\. Try again later\.$/,
+    );
+    expect(store.state.cards[0].imagePage).toBeUndefined();
   });
 
   // Generated on 2026-10-26 (/ship review, pr-ci run 17)

@@ -29,7 +29,13 @@ type Job = {
   outputs?: Record<string, unknown>;
   'continue-on-error'?: unknown;
 };
-type Workflow = { on: unknown; permissions?: unknown; defaults?: unknown; jobs: Record<string, Job> };
+type Workflow = {
+  on: unknown;
+  permissions?: unknown;
+  defaults?: unknown;
+  concurrency?: { group?: unknown; 'cancel-in-progress'?: unknown };
+  jobs: Record<string, Job>;
+};
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const read = (file: string): Workflow => parse(readFileSync(file, 'utf8'));
@@ -201,6 +207,9 @@ describe('.github/workflows/deploy.yml', () => {
   // or shell, or the deploy workflow or the fallback job getting a defaults block, and either download step getting an
   // if:, continue-on-error or its own shell, the build job an if: or defaults, or the report moving after the live
   // copy is fetched, or the deploy job getting an if: (skipping it skips the fallback job too) or continue-on-error.
+  // Changed on 2026-12-03 (pull request runs of this workflow; owner kept this as justified in review): the deploy job
+  // runs only for main and never for a pull request; any other run publishes nothing, so there is no older copy to
+  // report, and every run that publishes still can.
   it('fails the run after publishing when a download fell back', () => {
     const { build, fallback } = deploy.jobs;
     const report = 'echo "fell_back=true" >> "$GITHUB_OUTPUT"';
@@ -234,7 +243,31 @@ describe('.github/workflows/deploy.yml', () => {
       [[undefined, true, undefined, undefined, undefined]],
       undefined,
       [undefined, undefined, undefined],
-      [undefined, undefined],
+      ["github.event_name != 'pull_request' && github.ref == 'refs/heads/main'", undefined],
+    ]);
+  });
+
+  // Generated on 2026-12-03 (pull request runs of this workflow)
+  // Value: protects=a pull request runs this workflow's build without publishing or cancelling a deploy, while main's
+  // push, daily run and dispatch keep sharing one group so a newer deploy replaces an older one; fails_when=the
+  // pull_request trigger is dropped or filtered, a run other than main's joins the pages group (a PR push, or a later
+  // trigger such as a merge queue, cancels a deploy under way), or the deploy job runs for anything but main;
+  // why_new=the workflow only ran on main before; seam=none; no_claim=that GitHub evaluates the expressions (seen on
+  // the pull request's checks and the next deploy)
+  it('builds pull requests without publishing or cancelling a deploy', () => {
+    const group = String(deploy.concurrency?.group);
+    expect([
+      filtersOf(deploy.on, 'pull_request'),
+      filtersOf(deploy.on, 'push'),
+      group.replace(/\s+/g, ' '),
+      deploy.concurrency?.['cancel-in-progress'],
+      deploy.jobs.deploy?.if,
+    ]).toEqual([
+      null,
+      { branches: ['main'] },
+      "${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 'pages' || format('pages-{0}-{1}', github.event_name, github.ref) }}",
+      true,
+      "github.event_name != 'pull_request' && github.ref == 'refs/heads/main'",
     ]);
   });
 });
@@ -278,6 +311,27 @@ describe('CLAUDE.md deploy status command', () => {
       verdict({ status: 'in_progress', conclusion: null }, 0),
       verdict({}, 0),
     ]).toEqual([true, 'success', 'success', 'cancelled', 'cancelled', 'failure', 'failure', null, null]);
+  });
+
+  // Generated on 2026-12-03 (/gstack-ship review of pull request runs of deploy.yml)
+  // Value: protects=the command never judges a deploy by a pull request's build-only run: a pull request's own commit
+  // still reads null (not failure, the cue to revert), and without DEPLOY_SHA a pull request from a fork's main branch
+  // isn't taken for the newest deploy; fails_when=either query loses its pull_request filter; why_new=deploy.yml
+  // started running on pull requests; seam=jq runs the command's own run selection on runs as GitHub lists them;
+  // no_claim=GitHub's API filters (branch matches a pull request's head branch)
+  it.skipIf(!hasJq && !process.env.CI)('skips pull request runs when it picks the run to judge', () => {
+    const status = command('Deploy status command') ?? '';
+    const newest = /runs\?branch=main&per_page=20' --jq '([^']+)'/.exec(status)?.[1];
+    const ofCommit = /runs\?head_sha=\$SHA&per_page=20" --jq '([^']+)'/.exec(status)?.[1];
+    const select = (program: string | undefined, runs: object[]) =>
+      execFileSync('jq', ['-c', program!], { input: JSON.stringify({ workflow_runs: runs }), encoding: 'utf8' }).trim();
+    const pr = { event: 'pull_request', head_sha: 'fork', status: 'completed', conclusion: 'success' };
+    const merge = { event: 'push', head_sha: 'merge', status: 'in_progress', conclusion: null };
+    expect([select(newest, [pr, merge]), select(ofCommit, [pr]), select(ofCommit, [pr, merge])]).toEqual([
+      '"merge"',
+      '{"status":null,"conclusion":null}',
+      '{"status":"in_progress","conclusion":null}',
+    ]);
   });
 });
 
