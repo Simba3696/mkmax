@@ -10,10 +10,11 @@ MK Max is a client-only React 19 + TypeScript PWA that plans Mortal Kombat Mobil
 npm run dev     # http://localhost:5173
 npm test        # Vitest
 npm run lint    # oxlint
+npm run deadcode  # knip: unused files, exports and dependencies
 npm run build   # tsc --noEmit, then vite build
 ```
 
-A change is done when `npm run lint`, `npm test` and `npm run build` all pass and, if it can change what a screen shows, the README screenshots have been retaken. CI runs lint, tests and a build on every pull request, and lint, tests and a build again before every deploy. Changes reach `main` only as a squash-merged pull request that is up to date with `main` and whose `check` passed (the owner can override on a pull request), and merging deploys.
+A change is done when `npm run lint`, `npm run deadcode`, `npm test` and `npm run build` all pass and, if it can change what a screen shows, the README screenshots have been retaken. CI runs lint, the unused-code check, tests and a build on every pull request, and lint, tests and a build again before every deploy. Changes reach `main` only as a squash-merged pull request that is up to date with `main` and whose `check` passed (the owner can override on a pull request), and merging deploys.
 
 ## Rules
 

@@ -75,7 +75,11 @@ describe('.github/workflows/ci.yml', () => {
   // continue-on-error or its own shell, so a failing or skipped check still shows a green PR that checked nothing;
   // why_new=the step list alone passes with a step that can't fail; seam=none; no_claim=main's ruleset that makes
   // the check required
-  it('runs lint, tests and a build on every pull request', () => {
+  // Extended on 2026-12-04 (knip in CI): the unused-code check runs after lint.
+  // Value: protects=npx knip keeps passing, so an unused file, export or dependency (or a tool it can't place, as jq
+  // was) shows red on the PR instead of piling up unseen; fails_when=the deadcode step is dropped, renamed or moved;
+  // why_new=knip only ran by hand and failed on main unnoticed; seam=none; no_claim=what knip reports
+  it('runs lint, the unused-code check, tests and a build on every pull request', () => {
     const muted = [...jobs, ...steps].filter((x) => x.if !== undefined || (x['continue-on-error'] ?? false) !== false);
     const ownShell = [ci.defaults, ...jobs.map((j) => j.defaults), ...steps.map((s) => s.shell)].filter(
       (x) => x !== undefined,
@@ -85,7 +89,7 @@ describe('.github/workflows/ci.yml', () => {
       steps.flatMap((s) => (s.run ? [s.run.trim()] : [])),
       muted.length,
       ownShell.length,
-    ]).toEqual([null, ['npm ci', 'npm run lint', 'npm test', 'npm run build'], 0, 0]);
+    ]).toEqual([null, ['npm ci', 'npm run lint', 'npm run deadcode', 'npm test', 'npm run build'], 0, 0]);
   });
 
   // Generated on 2026-10-25 (/ship coverage audit, pr-ci pass 2)
@@ -142,9 +146,11 @@ describe('.github/workflows/ci.yml', () => {
   // names the scripts; seam=none; no_claim=a pull request that changes this test as well (read those diffs by hand)
   // Extended by /ship adversarial review on 2026-10-25 (pr-ci run 5): lint fails on warnings too, so a missed hook
   // dependency (a warning in .oxlintrc.json) can't merge green.
-  it('runs the real lint, test and build scripts', () => {
-    expect([scripts.lint, scripts.test, scripts.build]).toEqual([
+  // Extended on 2026-12-04 (knip in CI): the deadcode script is knip itself, not a no-op.
+  it('runs the real lint, unused-code, test and build scripts', () => {
+    expect([scripts.lint, scripts.deadcode, scripts.test, scripts.build]).toEqual([
       'oxlint --deny-warnings',
+      'knip',
       'vitest run',
       'tsc --noEmit && vite build',
     ]);

@@ -1,7 +1,7 @@
 name: CI
 
-# Merging into main deploys, so every pull request runs the deploy's lint, tests and build first; main's ruleset
-# requires this check to pass before a merge.
+# Merging into main deploys, so every pull request runs the deploy's lint, tests and build first, plus knip's check
+# for unused files, exports and dependencies; main's ruleset requires this check to pass before a merge.
 on:
   pull_request:
 
@@ -35,5 +35,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - run: npm run deadcode
       - run: npm test
       - run: npm run build

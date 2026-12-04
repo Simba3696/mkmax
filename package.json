@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "lint": "oxlint --deny-warnings",
+    "deadcode": "knip",
     "catalog": "node scripts/fetch-catalog.mjs",
     "events": "node scripts/fetch-events.mjs"
   },
