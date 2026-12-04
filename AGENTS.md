@@ -10,7 +10,7 @@ MK Max is a client-only React 19 + TypeScript PWA that plans Mortal Kombat Mobil
 npm run dev     # http://localhost:5173
 npm test        # Vitest
 npm run lint    # oxlint
-npm run deadcode  # knip: unused files, exports and dependencies
+npm run deadcode # knip: unused files, exports and dependencies
 npm run build   # tsc --noEmit, then vite build
 ```
 

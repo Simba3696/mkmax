@@ -13,7 +13,7 @@ npm run events    # refresh public/events.json from MK Mobile Base
 npm run deadcode  # knip: unused files, exports and dependencies
 ```
 
-`npm run deadcode` runs [knip](https://knip.dev/), and every pull request runs it in CI right after lint, so an unused file, export or dependency fails the check: delete it, or use it. The `knip` section of `package.json` tells knip that `jq`, which the deploy status test in `src/workflows.test.ts` runs, is a system tool rather than a missing package.
+`npm run deadcode` runs [knip](https://knip.dev/), and every pull request runs it in CI right after lint, so an unused file, export or dependency fails the check: delete it, or use it. The `knip` section of `package.json` tells knip that `jq`, which the deploy status test in `src/workflows.test.ts` and the deploy workflow's catalog and schedule checks run, is a system tool rather than a missing package.
 
 ## Linting
 

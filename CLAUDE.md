@@ -49,7 +49,7 @@ Key routing rules:
 - Post-deploy health check: curl -s -o /dev/null -w "%{http_code}" https://simba3696.github.io/mkmax/ (expect 200)
 
 ### Custom deploy hooks
-- Pre-merge: npm run lint && npm test && npm run build
+- Pre-merge: npm run lint && npm run deadcode && npm test && npm run build
 - Deploy trigger: automatic on push to main
 - Deploy status: ok=0; SHA=${DEPLOY_SHA:-}; { [ -n "$SHA" ] || SHA=$(gh api 'repos/Simba3696/mkmax/actions/workflows/deploy.yml/runs?branch=main&per_page=20' --jq '[.workflow_runs[] | select(.event != "pull_request")][0].head_sha'); } && SHA=$(printf %s "$SHA" | tr -d '\r') && [ ${#SHA} = 40 ] && R=$(gh api "repos/Simba3696/mkmax/actions/workflows/deploy.yml/runs?head_sha=$SHA&per_page=20" --jq '[.workflow_runs[] | select(.event != "pull_request")][0] // {} | {status, conclusion}') && IDS=$(gh api "repos/Simba3696/mkmax/deployments?environment=github-pages&sha=$SHA&per_page=100" --jq '.[].id') && P=0 && ok=1 && for d in $(echo "$IDS" | tr -d '\r'); do S=$(gh api "repos/Simba3696/mkmax/deployments/$d/statuses?per_page=1" --jq '.[0].state') || { ok=0; break; }; [ "$(echo "$S" | tr -d '\r')" = success ] && P=$((P + 1)); done; [ "$ok" = 1 ] && jq -nc --arg sha "$SHA" --argjson run "$R" --argjson published "$P" '{head_sha: $sha, status: $run.status, conclusion: (if $published > 0 then "success" elif $run.conclusion == "cancelled" or $run.conclusion == "timed_out" then "cancelled" elif $run.status == "completed" then "failure" else null end), run_conclusion: $run.conclusion, published: $published}'
 - Health check: curl -s -o /dev/null -w "%{http_code}" https://simba3696.github.io/mkmax/ (expect 200)
