@@ -131,6 +131,7 @@
       "src/workflows.test.ts"
     ],
     ".oxlintrc.json": [],
+    "knip.json": [],
     "index.html": [],
     "src/globals.d.ts": [],
     "tsconfig.tsbuildinfo": [],
@@ -181,6 +182,6 @@
   "selection": {},
   "warn": [],
   "strays": {
-    "allow": []
+    "allow": ["knip.json"]
   }
 }
