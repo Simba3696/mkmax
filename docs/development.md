@@ -41,12 +41,13 @@ For how these pieces fit together, see [Architecture](architecture.md). Guidance
 | `src/appUpdate.ts` | The service worker and the new-version bar: when a new version counts as ready, and Reload switching to it |
 | `src/syncLoop.ts` | When to pull, push or ask, around requests that can overlap edits and disconnects |
 | `src/catalog.ts`, `src/wiki.ts` | Card art and rarity lookups (MK Mobile Base, MK Mobile wiki) |
+| `src/artCache.ts` | Which card art the service worker keeps for offline use (`CARD_ART`), and the `klash-pool` mark that keeps the Klash Tower pool's art out of it; imported by `vite.config.ts` with its `.ts` extension, which `tsconfig.json` allows (`allowImportingTsExtensions`) |
 | `src/names.ts` | Matching card names written different ways (`nameKey`, and the site's typos in `SITE_TYPOS`); kept apart from `catalog.ts` so the engine loads without React, and imported by `scripts/fetch-catalog.mjs` too, which Node runs without a build step |
 | `src/events.ts` | Event schedule: shop packs, Elder challenges, Realm Klash seasons |
 | `src/cardList.ts` | The parser for **Paste a list…** and **Paste maxed cards…** |
 | `src/styles.css` | Tailwind theme tokens (`@theme`: colors, radii, text sizes) and the base styles for buttons, inputs and headings |
 | `src/classes.ts` | Shared Tailwind class sets (`card`, `row`, `btn`, `form` and so on) |
-| `src/ui.tsx` | Shared components: `Modal` (with a `wide` option), `Chip`, `CardThumb`, `RarityBadge`, `NumInput`, `ConfirmButton`, `FoldCard`, `useDeviceChoice` (per-device settings like sort order), `kasketLine` (a Kasket's pool in words), and `kardNotes` and `kardFooter` (the Fusion Up Kard plan's notes in words) |
+| `src/ui.tsx` | Shared components: `Modal` (with a `wide` option), `Chip`, `CardThumb` (with the images that failed to load, which Find images and the Klash tab read through `useBrokenImageUrls` and `useFailedImageUrls`, and their retries), `RarityBadge`, `NumInput`, `ConfirmButton`, `FoldCard`, `useDeviceChoice` (per-device settings like sort order), `kasketLine` (a Kasket's pool in words), and `kardNotes` and `kardFooter` (the Fusion Up Kard plan's notes in words) |
 | `src/views/` | One component per tab, plus the pack editor, the Tower gear and Maxed pages, the card search (`CardPicker`, shared by the editor and a Kasket's pull step), the Blood Ruby gear order (`GearOrder`) and the sync panel |
 | `scripts/` | Build-time fetchers for the catalog and the event schedule, and `schedule.mjs`, which turns the schedule into `events.json`; all tested (`fetch.test.mjs`, `schedule.test.mjs`) |
 | `public/` | Icons, and the bundled catalog and schedule |

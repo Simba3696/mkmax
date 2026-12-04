@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Card, RarityRule } from './types';
 import { ascensionCaps, levelLabel, targetLevel, type KardPlan, type KasketPool } from './engine';
 import { btn, card, chipTone, type ChipTone } from './classes';
+import { isPoolArt } from './artCache';
 
 export function fmt(n: number) {
   if (!isFinite(n)) return '∞';
@@ -88,35 +89,117 @@ export function useNow() {
 }
 
 /** Card art thumbnail; falls back to initials in the rarity color when there's no image or it fails to load. */
-// Image URLs that failed to load this session, so "Find images" can retry those cards.
+// Image URLs that failed to load while online this session, so "Find images" can retry those cards. Offline, every image
+// the service worker hasn't kept fails: that says nothing about the link, and counting it would send the card to Find
+// images, which can replace art you pasted.
 const brokenUrls = new Set<string>();
+// Every image URL that failed this session, online or not, so a view with another image to show (the Klash tab) moves
+// on to it, offline too.
+const failedUrls = new Set<string>();
+// Separate listeners, so an offline failure re-renders only the views that read every failure (one per pool thumbnail
+// offline), not Find images' card list, whose dead links didn't change.
 const brokenListeners = new Set<() => void>();
+const failedListeners = new Set<() => void>();
+// Bumped when the device comes back online, so every thumbnail that failed tries its image again.
+let artTry = 0;
+const artTryListeners = new Set<() => void>();
+const onArtTry = (l: () => void) => (artTryListeners.add(l), () => void artTryListeners.delete(l));
+// Offline, every pool thumbnail the service worker hasn't kept fails, each in its own event: telling the Klash tab once
+// a frame, not once per image, keeps it from redrawing several hundred rows dozens of times in a row.
+let failedQueued = false;
+function notifyFailed() {
+  if (failedQueued) return;
+  failedQueued = true;
+  requestAnimationFrame(() => {
+    failedQueued = false;
+    failedListeners.forEach((l) => l());
+  });
+}
 function markBroken(url: string) {
-  if (brokenUrls.has(url)) return;
+  // A Klash pool link (marked) is never a card's own art, so Find images has nothing to do with it.
+  const counted = navigator.onLine && !isPoolArt(url) && !brokenUrls.has(url);
+  if (failedUrls.has(url) && !counted) return;
+  failedUrls.add(url);
+  notifyFailed();
+  if (!counted) return;
   brokenUrls.add(url);
   brokenListeners.forEach((l) => l());
 }
+// A link that loads works, whatever failed before: Find images stops counting it. The Klash tab's list only starts
+// over when the device comes back online, with every thumbnail trying again: dropping one link from it here would
+// send a row back to a link its thumbnail still remembers as failed, which then shows initials.
+function markLoaded(url: string) {
+  if (brokenUrls.delete(url)) brokenListeners.forEach((l) => l());
+}
+// A patchy connection fails good links too, so back online they all get another try. Dead links stay counted until
+// they load: each one is tried again here, on screen or not (a card scrolled away, filtered out or on a hidden tab has
+// no thumbnail to try it), so Find images neither forgets a dead link nor replaces one that works again.
+let lastTry = -Infinity;
+function tryArtAgain() {
+  lastTry = performance.now();
+  artTry++;
+  failedUrls.clear();
+  failedListeners.forEach((l) => l());
+  artTryListeners.forEach((l) => l());
+  for (const url of brokenUrls) {
+    const img = new Image();
+    img.referrerPolicy = 'no-referrer';
+    img.onload = () => markLoaded(url);
+    img.src = url;
+  }
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', tryArtAgain);
+  // The online event isn't the only way back: a page restored from the browser's back-forward cache missed it, and
+  // Wi-Fi that was connected without internet never went offline. So coming back to the app tries again too, if
+  // anything failed: always after a restore, otherwise at most every 5 minutes, since a link that's really dead fails
+  // again every time and a phone comes back to the app all day.
+  // Inside the 5 minutes it tests quietly instead: a few failed links, loaded off screen (after signing in to a Wi-Fi
+  // portal they load now), and only if one does is everything tried again. Timed by the page's own clock, which never
+  // goes back.
+  const again = (spaced: boolean) => {
+    if (!navigator.onLine || (failedUrls.size === 0 && brokenUrls.size === 0)) return;
+    const since = performance.now() - lastTry;
+    if (!spaced || since < 0 || since >= 5 * 60_000) return void tryArtAgain();
+    let loaded = false;
+    for (const url of [...brokenUrls, ...failedUrls].slice(0, 6)) {
+      const img = new Image();
+      img.referrerPolicy = 'no-referrer';
+      img.onload = () => void (!loaded && (loaded = true) && tryArtAgain());
+      img.src = url;
+    }
+  };
+  window.addEventListener('pageshow', (e) => void (e.persisted && again(false)));
+  document.addEventListener('visibilitychange', () => void (document.visibilityState === 'visible' && again(true)));
+}
 
-/** Card image URLs that failed to load this session (re-renders when one more fails). */
-export function useBrokenImageUrls(): ReadonlySet<string> {
+function useImageUrls(urls: ReadonlySet<string>, listeners: Set<() => void>): ReadonlySet<string> {
   const [, bump] = useState(0);
   useEffect(() => {
     const l = () => bump((n) => n + 1);
-    brokenListeners.add(l);
-    return () => void brokenListeners.delete(l);
-  }, []);
-  return brokenUrls;
+    listeners.add(l);
+    return () => void listeners.delete(l);
+  }, [listeners]);
+  return urls;
 }
+
+/** Card image URLs that failed to load while online this session (re-renders when one more fails). */
+export const useBrokenImageUrls = () => useImageUrls(brokenUrls, brokenListeners);
+
+/** Card image URLs that failed to load this session, offline too (re-renders when one more fails). */
+export const useFailedImageUrls = () => useImageUrls(failedUrls, failedListeners);
 
 const thumb = 'flex-none max-w-none rounded-panel border-2 border-line object-cover bg-panel-2';
 
 export function CardThumb({ card, rule, size = 44 }: { card: Card; rule?: RarityRule; size?: number }) {
   // The URL that failed, rather than a flag reset by an effect: effects run again when a hidden page (Activity) is shown,
-  // which would ask for dead art again each time. A new URL still gets its own try.
+  // which would ask for dead art again each time. A new URL still gets its own try, and so does every URL once the device
+  // is back online.
   const [failed, setFailed] = useState<string | null>(null);
+  const attempt = useSyncExternalStore(onArtTry, () => artTry);
   const style = { width: size, height: size, borderColor: rule?.color };
-  if (card.imageUrl && card.imageUrl !== failed) {
-    return <img className={thumb} style={style} src={card.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => (setFailed(card.imageUrl!), markBroken(card.imageUrl!))} />;
+  if (card.imageUrl && `${attempt} ${card.imageUrl}` !== failed) {
+    return <img className={thumb} style={style} src={card.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onLoad={() => markLoaded(card.imageUrl!)} onError={() => (setFailed(`${attempt} ${card.imageUrl}`), markBroken(card.imageUrl!))} />;
   }
   const initials = card.name
     .split(/[\s,/]+/)

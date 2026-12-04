@@ -2,7 +2,7 @@
 import { Activity } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { CardThumb, ConfirmButton, useNow, dayLabel, onMaxedNote } from './ui';
+import { CardThumb, ConfirmButton, useBrokenImageUrls, useFailedImageUrls, useNow, dayLabel, onMaxedNote } from './ui';
 import { defaultRarities } from './defaults';
 import type { Card } from './types';
 
@@ -234,6 +234,203 @@ describe('card art that failed to load', () => {
     expect(container.querySelector('img')).toBeNull();
     rerender(<CardThumb card={kitana('https://example.invalid/new.png')} />);
     expect(container.querySelector('img')?.getAttribute('src')).toBe('https://example.invalid/new.png');
+  });
+
+  // Generated on 2026-12-04 (/gstack-ship review of the Klash art review fix)
+  // Value: protects=coming back to the app tries failed art again only while online and at most every 5 minutes, so a
+  // link that's really dead isn't fetched (and every failed thumbnail redrawn) on each app switch, but inside the 5
+  // minutes a quiet check finds art that loads now (signed in to a Wi-Fi portal) and tries everything again;
+  // fails_when=the online check, the spacing or the quiet check is dropped; why_new=the retry on coming back is new;
+  // seam=navigator.onLine, document.visibilityState, the page clock and Image stubbed; no_claim=real visibility changes
+  it('tries again on coming back to the app only while online, at most every 5 minutes unless art loads again', async () => {
+    let loads = false;
+    vi.stubGlobal(
+      'Image',
+      class {
+        onload: (() => void) | null = null;
+        referrerPolicy = '';
+        set src(_url: string) {
+          if (loads) queueMicrotask(() => this.onload?.());
+        }
+      },
+    );
+    // The page clock far past any real one, so no other test's last try counts.
+    const clock = vi.spyOn(performance, 'now');
+    const minute = 60_000;
+    const url = 'https://example.invalid/spaced.png';
+    const card: Card = { id: 'jade', name: 'Jade', rarityId: 'gold', fusion: 2, guest: false, imageUrl: url };
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const { container } = render(<CardThumb card={card} />);
+    const img = () => container.querySelector('img');
+    const fail = () => act(() => void img()!.dispatchEvent(new Event('error')));
+    const comeBack = async (minutes: number) => {
+      clock.mockReturnValue(1e12 + minutes * minute);
+      await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+      return !!img();
+    };
+    fail();
+    const offline = await comeBack(1);
+    onLine.mockReturnValue(true);
+    const first = await comeBack(2);
+    fail();
+    const soon = await comeBack(4);
+    // Still inside the 5 minutes, but the art loads now: everything is tried again.
+    loads = true;
+    const signedIn = await comeBack(5);
+    loads = false;
+    fail();
+    const later = await comeBack(11);
+    vi.unstubAllGlobals();
+    expect([offline, first, soon, signedIn, later]).toEqual([false, true, false, true, true]);
+  });
+
+  // Generated on 2026-12-04 (/gstack-ship review of the Klash art review fix)
+  // Value: protects=images that fail offline tell the Klash tab once a frame, not once each, so an offline pool redraws
+  // once instead of once per thumbnail; fails_when=the once-a-frame flag is dropped or never reset; why_new=the batching
+  // is new; seam=requestAnimationFrame stubbed to run by hand; no_claim=real frame timing
+  it('tells the Klash tab about failed images once a frame', async () => {
+    // A frame an earlier test asked for runs first, so this test starts with none pending.
+    await act(() => new Promise((done) => setTimeout(done, 50)));
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    let renders = 0;
+    function Failed() {
+      useFailedImageUrls();
+      renders++;
+      return null;
+    }
+    const card = (id: string): Card => ({ id, name: 'Sonya', rarityId: 'gold', fusion: 2, guest: false, imageUrl: `https://example.invalid/frame-${id}.png` });
+    const { container } = render(<><Failed /><CardThumb card={card('a')} /><CardThumb card={card('b')} /><CardThumb card={card('c')} /></>);
+    for (const img of container.querySelectorAll('img')) act(() => void img.dispatchEvent(new Event('error')));
+    const asked = frames.length;
+    const before = renders;
+    for (const cb of frames.splice(0)) act(() => cb(0));
+    const once = renders - before;
+    vi.unstubAllGlobals();
+    expect([asked, once]).toEqual([1, 1]);
+  });
+
+  // Generated on 2026-12-04 (/gstack-ship review of the Klash art review fix)
+  // Value: protects=a Klash pool link (marked) that fails online is never counted for Find images, which only fixes a
+  // card's own art; coming back to the app (a back-forward cache restore, or the tab shown again) tries failed art again
+  // when the online event never came; fails_when=markBroken counts marked links, or only the online event retries;
+  // why_new=pool links reached the dead-link list, and Wi-Fi without internet never fires online; seam=navigator.onLine
+  // and document.visibilityState stubbed, events dispatched by hand; no_claim=real browser page restores
+  it('leaves pool links out of the dead links, and tries failed art again on coming back to the app', () => {
+    const urls: ReadonlySet<string>[] = [];
+    function Seen() {
+      urls.push(new Set(useBrokenImageUrls()));
+      return null;
+    }
+    const pool = 'https://mkmobilebase.com/storage/articles/pool-only.webp?klash-pool';
+    const offline = 'https://example.invalid/came-back.png';
+    const card = (imageUrl: string): Card => ({ id: 'kitana', name: 'Kitana', rarityId: 'gold', fusion: 2, guest: false, imageUrl });
+    const img = () => container.querySelector('img');
+    const { container, rerender } = render(<><Seen /><CardThumb card={card(pool)} /></>);
+    act(() => void img()!.dispatchEvent(new Event('error')));
+    const poolCounted = urls.at(-1)!.has(pool);
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    rerender(<><Seen /><CardThumb card={card(offline)} /></>);
+    act(() => void img()!.dispatchEvent(new Event('error')));
+    const failed = img();
+    // Online again with no online event (Wi-Fi that never dropped): showing the tab again retries it. The page clock
+    // far past any real one, so no other test's last try counts.
+    onLine.mockReturnValue(true);
+    vi.spyOn(performance, 'now').mockReturnValue(3e12);
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    const shown = img()?.getAttribute('src');
+    act(() => void img()!.dispatchEvent(new Event('error')));
+    // A page restored from the back-forward cache retries too.
+    act(() => void window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })));
+    const restored = img()?.getAttribute('src');
+    expect([poolCounted, failed, shown, restored]).toEqual([false, null, offline, offline]);
+  });
+
+  // Generated on 2026-12-03 (/gstack-ship review of the Klash art review fix)
+  // Value: protects=back online, every dead link is tried again even with no thumbnail on screen (a card scrolled away,
+  // filtered out or on a hidden tab): one that loads stops counting, one still dead stays counted; fails_when=the online
+  // event stops checking off-screen links, so Find images keeps (and can replace) a link that works again, or drops one
+  // still dead; why_new=only thumbnails on screen tried their links again; seam=Image stubbed to load or fail by URL;
+  // no_claim=the browser's real image loading
+  it('checks dead links again when back online, even with no thumbnail showing them', async () => {
+    const urls: ReadonlySet<string>[] = [];
+    function Seen() {
+      urls.push(new Set(useBrokenImageUrls()));
+      return null;
+    }
+    const works = 'https://example.invalid/works-again.png';
+    const gone = 'https://example.invalid/still-gone.png';
+    vi.stubGlobal(
+      'Image',
+      class {
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        referrerPolicy = '';
+        set src(url: string) {
+          queueMicrotask(() => (url === works ? this.onload : this.onerror)?.());
+        }
+      },
+    );
+    const card = (id: string, imageUrl: string): Card => ({ id, name: 'Mileena', rarityId: 'gold', fusion: 2, guest: false, imageUrl });
+    const { container, rerender } = render(<><Seen /><CardThumb card={card('a', works)} /><CardThumb card={card('b', gone)} /></>);
+    for (const img of container.querySelectorAll('img')) act(() => void img.dispatchEvent(new Event('error')));
+    // The cards scroll away: no thumbnail shows either link.
+    rerender(<Seen />);
+    // Only these two links: the shared list keeps dead links from other tests in this file.
+    const counted = () => [urls.at(-1)!.has(works), urls.at(-1)!.has(gone)];
+    const before = counted();
+    await act(async () => void window.dispatchEvent(new Event('online')));
+    vi.unstubAllGlobals();
+    expect([before, counted()]).toEqual([[true, true], [false, true]]);
+  });
+
+  // Generated on 2026-12-03 (/review of PR #24, broken art; reworked by the /gstack-ship review of its fixes)
+  // Value: protects=art that fails while offline isn't counted as a dead link (which would list the card for Find
+  // images, and that can replace art you pasted), but counts once it fails again online; coming back online tries every
+  // image again, and a dead link stays counted until its image loads (one off screen doesn't retry meanwhile);
+  // fails_when=markBroken ignores navigator.onLine, an offline failure hides a later online one, the online event stops
+  // retrying thumbnails or clears the dead links, or a loaded image stays counted; why_new=the Klash pool made many more
+  // images load, so a dropped connection marked many; seam=navigator.onLine stubbed; no_claim=the browser's real online
+  // and offline events and image loads (dispatched by hand)
+  it('counts art that fails only while online, tries it again once back online, and forgets it once it loads', () => {
+    const urls: ReadonlySet<string>[] = [];
+    function Seen() {
+      urls.push(new Set(useBrokenImageUrls()));
+      return null;
+    }
+    const card = (imageUrl: string): Card => ({ id: 'mileena', name: 'Mileena', rarityId: 'gold', fusion: 2, guest: false, imageUrl });
+    const offlineUrl = 'https://example.invalid/offline.png';
+    const onlineUrl = 'https://example.invalid/online.png';
+    const img = () => container.querySelector('img');
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const { container, rerender } = render(<><Seen /><CardThumb card={card(offlineUrl)} /></>);
+    act(() => void img()!.dispatchEvent(new Event('error')));
+    const offline = [img(), urls.at(-1)!.has(offlineUrl)];
+    // Back online, the same link tries again and fails again: now it counts.
+    onLine.mockReturnValue(true);
+    act(() => void window.dispatchEvent(new Event('online')));
+    const retried = img()?.getAttribute('src');
+    act(() => void img()!.dispatchEvent(new Event('error')));
+    const again = [img(), urls.at(-1)!.has(offlineUrl)];
+    rerender(<><Seen /><CardThumb card={card(onlineUrl)} /></>);
+    act(() => void img()!.dispatchEvent(new Event('error')));
+    const online = [img(), urls.at(-1)!.has(onlineUrl)];
+    // Another reconnect tries it again but still counts it until it loads.
+    act(() => void window.dispatchEvent(new Event('online')));
+    const back = [img()?.getAttribute('src'), urls.at(-1)!.has(onlineUrl)];
+    act(() => void img()!.dispatchEvent(new Event('load')));
+    const loaded = urls.at(-1)!.has(onlineUrl);
+    expect([offline, retried, again, online, back, loaded]).toEqual([
+      [null, false],
+      offlineUrl,
+      [null, true],
+      [null, true],
+      [onlineUrl, true],
+      false,
+    ]);
   });
 });
 

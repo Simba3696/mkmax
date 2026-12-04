@@ -27,7 +27,7 @@ type Update = (
   // `alsoUndo` carries on from the Undo entry showing, for a change with no Undo of its own (Add card's Add): that Undo
   // goes back to before it, so it would take this change out too, and its label now says so, this change first. With
   // no Undo showing, this change's own label is dropped, so it gets an Undo only for cards it removes (maxed or done).
-  opts?: { auto?: boolean; ruleChange?: boolean; undoFrom?: (prev: AppState) => void; alsoUndo?: boolean },
+  opts?: { auto?: boolean; ruleChange?: boolean; undoFrom?: (prev: AppState) => void; alsoUndo?: boolean; joinIfChangedFrom?: UndoEntry | null },
 ) => void;
 
 /**
@@ -210,7 +210,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     // Settings rule change removes, so those are only "done".
     const gone = (names: string[], how: string) => names.length > 0 && `${names.join(', ')} ${names.length > 1 ? 'are' : 'is'} ${how} and removed`;
     const own = typeof undoLabel === 'function' ? undoLabel() : undoLabel;
-    const joined = (opts?.alsoUndo && shownUndo.current) || undefined;
+    // `joinIfChangedFrom`: a change that took a while (Find images) joins an Undo offered since it started, read here as
+    // it lands rather than by its caller, whose screen may have been hidden or closed meanwhile.
+    const newer = opts && 'joinIfChangedFrom' in opts && shownUndo.current !== opts.joinIfChangedFrom ? shownUndo.current : null;
+    const joined = (opts?.alsoUndo && shownUndo.current) || newer || undefined;
     // Newest first, so a phone's one-line bar shows what this change did even when the label is cut short.
     const label = [(!opts?.alsoUndo || joined) && own, gone(split.maxed, 'maxed'), gone(split.done, 'done'), joined?.label].filter(Boolean).join(' · ');
     if (label) {

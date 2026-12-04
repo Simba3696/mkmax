@@ -4,6 +4,7 @@ import { newId, noChange, useStore } from '../store';
 import { usePlan } from '../planner';
 import { allCopiesWaiting, ascend, ascensionCaps, atTopLevel, cardGoal, copiesAtFusion, copiesToMax, entryGoal, copiesToThreshold, fLevel, fuseWithKards, isMaxed, isRealmKlashName, kardStep, levelLabel, maxFusion, onMaxedRecord, recordMaxed, stepCard, targetLevel, thresholdLevel, respellTower, towerKey, towerName, towerRespells, towerSpellings, stepWaiting, unmarkMaxed, waitingCopies, waitingRoom } from '../engine';
 import { CardThumb, Chip, ConfirmButton, LevelOptions, RarityBadge, onMaxedNote, SOURCE_LABELS, useBrokenImageUrls, useDeviceChoice } from '../ui';
+import { withoutPoolMark } from '../artCache';
 import { actions, btn, card, check, field, form, grow, hint, row, rowTitle, subpanel, surface, stepper, stepperVal } from '../classes';
 import TowersPanel from './TowersPanel';
 import MaxedPanel from './MaxedPanel';
@@ -702,7 +703,7 @@ const CARD_SORTS = ['rarity', 'fusion-high', 'fusion-low', 'name'] as const;
 type CardSort = (typeof CARD_SORTS)[number];
 
 function CardList() {
-  const { state, update } = useStore();
+  const { state, update, lastUndo } = useStore();
   const { now, ctx } = usePlan();
   // Each tower your gear names, spelled as the first card naming it has it (towerSpellings), so "lin kuei tower" isn't
   // offered beside "Lin Kuei Tower". Cards under a rarity a sync removed are hidden everywhere, so they don't count.
@@ -766,19 +767,24 @@ function CardList() {
   const shown = draftRule && (onRarity.fusion > maxFusion(draftRule) || maxFusion(draftRule) <= 1) ? { ...onRarity, fusion: 0 } : onRarity;
   // Cards to look up: no art yet, art that stopped loading, or art from an older wiki lookup (some of those are
   // stat screenshots rather than card art), which mkmobilebase usually has a proper card image for.
-  const brokenUrls = useBrokenImageUrls();
-  const needsImage = (c: Card) => wantsCatalogImage(c) || brokenUrls.has(c.imageUrl!);
+  const brokenNow = useBrokenImageUrls();
+  const needsImage = (c: Card) => wantsCatalogImage(c) || brokenNow.has(c.imageUrl!);
   // A card MK Mobile Base lists without art that still shows an image: only the site can give it better art (the app
   // swaps it in by itself once the site has some), so a tap can't help and it isn't counted. Known once the catalog
   // loads.
   const waitingForSite = (c: Card) => {
-    if (!catalog || !c.imageUrl || brokenUrls.has(c.imageUrl)) return false;
+    if (!catalog || !c.imageUrl || brokenNow.has(c.imageUrl)) return false;
     const hit = findInCatalog(c, ctx.rules.get(c.rarityId), catalog);
     return !!hit && !hit.image;
   };
   const missingImages = state.cards.filter((c) => needsImage(c) && !waitingForSite(c));
 
   async function findImages() {
+    // The dead links as the lookup starts: an image that loads meanwhile leaves the shared list, and a lookup that read
+    // it after that would mark a card with dead art as checked.
+    const brokenUrls = new Set(brokenNow);
+    // The Undo showing at the tap: one offered during the lookup (a card deleted) isn't pushed off the bar by it.
+    const undoAtStart = lastUndo;
     setImgStatus({ busy: true, msg: 'Checking the MK Mobile Base catalog…' });
     try {
       const items = await loadCatalog();
@@ -834,7 +840,10 @@ function CardList() {
         for (const { c, m } of art) Object.assign(c, m);
         for (const c of checked) c.imagePage = wikiUrl(c.wikiTitle!);
         updated = art.length;
-      });
+        // With Undo: a link that only failed for a while can be replaced too, and Undo brings it back. An Undo offered
+        // during the lookup stays: this change joins it, and that Undo takes back both.
+      }, () => (updated ? `Find images: new art for ${updated} card${updated === 1 ? '' : 's'}` : 'Find images: older art marked as checked'),
+      { joinIfChangedFrom: undoAtStart });
       const leftMsg = !left
         ? ''
         : wikiError
@@ -1376,7 +1385,7 @@ function CardList() {
                     className="flex-1 min-w-0"
                     value={c.imageUrl ?? ''}
                     placeholder="Paste an image URL"
-                    onChange={(e) => patch(c.id, { imageUrl: e.target.value.trim() || undefined, wikiTitle: undefined, imagePage: undefined })}
+                    onChange={(e) => patch(c.id, { imageUrl: withoutPoolMark(e.target.value.trim()) || undefined, wikiTitle: undefined, imagePage: undefined })}
                   />
                   {(c.imagePage || c.wikiTitle) && (
                     <a className="text-small" href={c.imagePage ?? wikiUrl(c.wikiTitle!)} target="_blank" rel="noreferrer">
