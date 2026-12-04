@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "lint": "oxlint --deny-warnings",
+    "deadcode": "knip",
     "catalog": "node scripts/fetch-catalog.mjs",
     "events": "node scripts/fetch-events.mjs"
   },
@@ -33,5 +34,8 @@
     "vite-plugin-pwa": "^1.3.0",
     "vitest": "^5.0.2",
     "yaml": "^2.9.1"
+  },
+  "knip": {
+    "ignoreBinaries": ["jq"]
   }
 }

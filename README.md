@@ -64,6 +64,7 @@ npm install
 npm run dev     # http://localhost:5173
 npm test
 npm run lint
+npm run deadcode  # unused files, exports and dependencies (knip)
 npm run build   # installable PWA in dist/
 ```
 
