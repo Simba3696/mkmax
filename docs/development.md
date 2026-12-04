@@ -13,7 +13,7 @@ npm run events    # refresh public/events.json from MK Mobile Base
 npx knip          # unused files, exports and dependencies (a dev tool; not run in CI)
 ```
 
-`knip.json` tells knip that `jq`, which the deploy status test in `src/workflows.test.ts` runs, is a system tool rather than a missing package, so `npx knip` passes on a clean tree.
+The `knip` section of `package.json` tells knip that `jq`, which the deploy status test in `src/workflows.test.ts` runs, is a system tool rather than a missing package, so `npx knip` passes on a clean tree.
 
 ## Linting
 
