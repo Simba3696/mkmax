@@ -2,12 +2,12 @@
 
 ## gstack
 
-This project uses [gstack](https://github.com/garrytan/gstack), installed globally at `~/.claude/skills/gstack` with its full skill pack (`./setup --pack full`, run from Git Bash in that folder; `./setup --pack core` goes back to the 10 core skills). gstack has retired `/investigate` and `/cso`: fix bugs directly, and ask for a security review with `/review`.
+This project uses [gstack](https://github.com/garrytan/gstack), installed globally at `~/.claude/skills/gstack` with its full skill pack (`./setup --pack full`, run from Git Bash in that folder; `./setup --pack core` goes back to the 10 core skills). gstack has retired its investigate and security-audit skills: fix bugs directly, and ask for a security review with `/review`.
 
 - Always use the gstack flow: `/gstack-ship` opens the pull request and `/land-and-deploy` lands it. Claude Code's built-in `/ship` is a different command (it commits, pushes, opens a pull request and watches it, but never merges); don't use it here, and never merge by hand.
 - Use `/browse` for all web browsing. Never use `mcp__claude-in-chrome__*` tools.
 - Pull requests run `.github/workflows/ci.yml` (lint, the unused-code check, tests and a build). Changes reach `main` only as a squash-merged pull request that is up to date with `main` and whose `check` passed (the owner can override on a pull request), and merging deploys. Nobody can push to `main` directly.
-- Typical flow: `/office-hours` or `/spec` to shape an idea, `/plan-eng-review` before building, `/review` before landing, `/qa` to test the running app, `/gstack-ship` to open the pull request, `/land-and-deploy` to squash-merge it once `check` passes and confirm the deploy.
+- Typical flow: shape the idea, review the plan before building (`/plan-eng-review`), review the diff before landing, test the running app (`/qa`), open the pull request, land it once `check` passes, and then confirm the deploy. Skill routing below lists the skills for the other steps.
 - Merging into `main` deploys, so `/land-and-deploy` is a deploy. `/gstack-ship` and `/land-and-deploy` both need `npm run lint`, `npm run deadcode`, `npm test` and `npm run build` to pass first.
 
 ## Skill routing
