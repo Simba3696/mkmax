@@ -700,6 +700,8 @@ interface PlannedBuy {
   ev: number;
   /** Bought in the gear-first step (Realm Klash gear, maxed one piece at a time before anything else). */
   gear?: boolean;
+  /** The buy to make first in its currency: the planner's earliest pick that's on sale now. */
+  first?: boolean;
 }
 
 export interface CurrencyPlan {
@@ -707,8 +709,11 @@ export interface CurrencyPlan {
   startBalance: number;
   spent: number;
   buys: PlannedBuy[];
-  /** Best pack you couldn't afford another purchase of; `gear` when it's the next Realm Klash gear, which blocks packs. */
-  saveFor?: { pack: Pack; shortBy: number; gear?: boolean };
+  /**
+   * Best pack you couldn't afford another purchase of; `gear` when it's the next Realm Klash gear, which blocks packs.
+   * `waits` when weaker packs you can afford are left out so the currency is held for it.
+   */
+  saveFor?: { pack: Pack; shortBy: number; gear?: boolean; waits?: boolean };
 }
 
 export interface Plan {
@@ -805,8 +810,9 @@ export function gearWaiting(ctx: Ctx, queue: GearStep[]): Card[] {
 /**
  * Blood Rubies max the Realm Klash gear first, one piece at a time in gearQueue order; nothing else is bought
  * until every piece is done or out of purchases. Then, for every currency, greedy: repeatedly buy the
- * affordable pack with the best (marginal EV / cost), updating expected card progress after each buy so later
- * buys see diminishing returns. Currencies are budgeted independently but share card progress.
+ * pack with the best (marginal EV / cost), updating expected card progress after each buy so later buys see
+ * diminishing returns. When the best one costs more than what's left, stop and hold the rest for it, unless it ends
+ * before the daily income gets there. Currencies are budgeted independently but share card progress.
  */
 export function buildPlan(ctx: Ctx, now: Date): Plan {
   const gained = new Map<string, number>();
@@ -852,38 +858,42 @@ export function buildPlan(ctx: Ctx, now: Date): Plan {
     }
 
     if (!saveFor) {
-      for (let guard = 0; guard < 1000; guard++) {
-        let best: Pack | null = null;
-        let bestScore = 0;
+      const pick = (fits: (p: Pack) => boolean) => {
+        let best: { pack: Pack; score: number } | null = null;
         for (const { pack } of packs) {
-          if (pack.cost > budget || !canBuyMore(pack)) continue;
+          if (!canBuyMore(pack) || !fits(pack)) continue;
           const s = score(pack);
-          if (s > bestScore + 1e-12) {
-            best = pack;
-            bestScore = s;
-          }
+          if (s > (best?.score ?? 0) + 1e-12) best = { pack, score: s };
         }
-        if (!best) break;
-        buy(best);
+        return best;
+      };
+      for (let guard = 0; guard < 1000; guard++) {
+        const affordable = pick((p) => p.cost <= budget);
+        const later = pick((p) => p.cost > budget && !endsBeforeAffordable(p, p.cost - budget, cur.perDay, now));
+        // Spending on something weaker would only push the better pack further away.
+        if (later && later.score > (affordable?.score ?? 0) + 1e-12) {
+          saveFor = { pack: later.pack, shortBy: later.pack.cost - budget, waits: affordable != null };
+          break;
+        }
+        if (!affordable) break;
+        buy(affordable.pack);
       }
-
-      let saveScore = 0;
-      for (const { pack } of packs) {
-        if (pack.cost <= budget || !canBuyMore(pack)) continue;
-        const s = score(pack);
-        if (s > saveScore) {
-          saveScore = s;
-          saveFor = { pack, shortBy: pack.cost - budget };
-        }
+      if (!saveFor) {
+        // Only packs that end too soon are left to save for: name the best one, which holds nothing back.
+        const missed = pick((p) => p.cost > budget);
+        if (missed) saveFor = { pack: missed.pack, shortBy: missed.pack.cost - budget };
       }
     }
 
     // Gear in the order it's bought, then limited-time packs soonest-ending first.
     const gearRank = (p: Pack) => (gearOrder.includes(p.id) ? gearOrder.indexOf(p.id) : Infinity);
+    // `bought` keeps the order packs were first picked in, best first, which the list's order by end date hides.
+    const onSale = new Set(packs.filter((x) => x.status === 'active').map((x) => x.pack.id));
+    const firstId = [...bought.keys()].find((id) => onSale.has(id));
     const buys = packs
       .filter(({ pack }) => bought.has(pack.id))
       .map(({ pack, status }) => ({
-        pack, status, count: bought.get(pack.id)!, totalCost: bought.get(pack.id)! * pack.cost, ev: buyEv.get(pack.id)!, gear: gearOrder.includes(pack.id),
+        pack, status, count: bought.get(pack.id)!, totalCost: bought.get(pack.id)! * pack.cost, ev: buyEv.get(pack.id)!, gear: gearOrder.includes(pack.id), first: pack.id === firstId,
       }))
       .sort((a, b) => gearRank(a.pack) - gearRank(b.pack) || urgency(a.pack) - urgency(b.pack));
 
@@ -896,6 +906,12 @@ export function buildPlan(ctx: Ctx, now: Date): Plan {
 /** Whole days until `shortBy` more comes in at `perDay` a day; null when the currency has no daily income set. */
 export function daysToAfford(shortBy: number, perDay: number | undefined) {
   return perDay && perDay > 0 ? Math.ceil(shortBy / perDay) : null;
+}
+
+/** Whether a pack ends before the daily income covers `shortBy`; false when there's no end date or no income to go by. */
+export function endsBeforeAffordable(pack: Pack, shortBy: number, perDay: number | undefined, now: Date) {
+  const days = daysToAfford(shortBy, perDay);
+  return days != null && !!pack.endsAt && new Date(pack.endsAt).getTime() < now.getTime() + days * 86400000;
 }
 
 /**

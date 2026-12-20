@@ -97,6 +97,56 @@ describe('Plan: Use N on a screen a sync has changed', () => {
   });
 });
 
+describe('Plan: saving for a better pack', () => {
+  // Value: protects=the Plan hides the weaker pack and says why while it holds currency for a better one; fails_when=the
+  // weaker pack is listed or the reason is missing; why_new=new rule; seam=none; no_claim=which pack is better (engine tests)
+  it('lists no weaker pack and says the currency is held', () => {
+    const s = defaultState();
+    s.currencies.find((c) => c.id === 'souls')!.balance = 300;
+    s.cards = ['a', 'b'].map((id) => ({ id, name: id, rarityId: 'diamond', fusion: 5, guest: false }));
+    const base = { currencyId: 'souls', rolls: 1, maxPurchases: null, purchased: 0, startsAt: null, endsAt: null };
+    s.packs = [
+      { ...base, id: 'weak', name: 'Weak pack', cost: 100, drops: [{ cardId: 'a', chance: 5 }] },
+      { ...base, id: 'best', name: 'Best pack', cost: 400, drops: [{ cardId: 'b', chance: 100 }] },
+    ];
+    localStorage.setItem('mkmax:v1', JSON.stringify(s));
+    render(
+      <StoreProvider>
+        <PlanProvider>
+          <PlanView goto={() => {}} openPack={() => {}} />
+        </PlanProvider>
+      </StoreProvider>,
+    );
+    expect(screen.queryByRole('button', { name: /^Buy/ })).toBeNull();
+    expect(screen.getByText(/Next best:/).textContent).toBe('Next best: Best pack. You need 100 more Souls for another purchase. Hold your Souls for it: weaker packs wait until you buy it.');
+  });
+});
+
+describe('Plan: Buy first', () => {
+  // Value: protects=the Buy first label sits on the planner's best pick and on no other row; fails_when=the label is
+  // dropped or shown on every row; why_new=new label; seam=none; no_claim=the highlight's look (browser QA)
+  it('labels only the best pack to buy now', () => {
+    const s = defaultState();
+    s.currencies.find((c) => c.id === 'souls')!.balance = 200;
+    s.cards = ['a', 'b'].map((id) => ({ id, name: id, rarityId: 'diamond', fusion: 5, guest: false }));
+    const base = { currencyId: 'souls', cost: 100, rolls: 1, maxPurchases: 1, purchased: 0, startsAt: null, endsAt: null };
+    s.packs = [
+      { ...base, id: 'weak', name: 'Weak pack', drops: [{ cardId: 'a', chance: 5 }] },
+      { ...base, id: 'best', name: 'Best pack', drops: [{ cardId: 'b', chance: 60 }] },
+    ];
+    localStorage.setItem('mkmax:v1', JSON.stringify(s));
+    render(
+      <StoreProvider>
+        <PlanProvider>
+          <PlanView goto={() => {}} openPack={() => {}} />
+        </PlanProvider>
+      </StoreProvider>,
+    );
+    expect(screen.getAllByRole('button', { name: /Buy 1× .* Buy first/ }).map((b) => b.textContent)).toEqual([expect.stringContaining('Best pack')]);
+    expect(screen.getByRole('button', { name: /Buy 1× Weak pack/ })).toBeTruthy();
+  });
+});
+
 describe('Plan: Bought one', () => {
   // Value: protects=Bought one on a random pack logs one purchase, saves once and opens it in Packs to ask what was
   // pulled; fails_when=the button's noChange check is flipped (nothing is logged) or the pull step no longer opens after

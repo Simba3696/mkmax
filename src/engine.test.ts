@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ASCENSION_KARD_COSTS, DIAMOND_KARD_COSTS, GEAR_KARD_COSTS, defaultState } from './defaults';
 import {
-  addCopy, addPool, allCopiesWaiting, clearOldKlashPool, klashSeasonOver, ascend, ascendsNext, storeCardFull, ascensionCaps, canAddCopy, levelWithWaiting, stepWaiting, waitingCopies, waitingRoom, respellTower, towerKey, towerName, towerRespells, towerSpellings, unifyTowerSpellings, atTopLevel, buildCtx, cardGoal, onMaxedRecord, recordMaxed, unmarkMaxed, entryGoal, buildPlan, cardWeight, copiesAtFusion, editedPack, editorSeasonEnd, fuseWithKards, gearQueue, gearWaiting, kardCost, kardStep, kasketPool, kasketPullCards, copiesToMax, copiesToThreshold, copyPhase, daysToAfford, endingSoon, gearForecast, fLevel as F, isMaxed, isRealmKlashGear, keepWhenExpired, levelLabel, moveSeasonEnd, packDrops, packEndOnSave, packEV, packStatus, poolShare, pruneDone, rankPacks, rankTargets, recordPurchase, removeRarity, moveRarity, savePack, seasonEnd, seasonMoveOnSave, stretchedWeekEnds, suggestSeason, moveInGearOrder, stepCard, targetLevel,
+  addCopy, addPool, allCopiesWaiting, clearOldKlashPool, klashSeasonOver, ascend, ascendsNext, storeCardFull, ascensionCaps, canAddCopy, levelWithWaiting, stepWaiting, waitingCopies, waitingRoom, respellTower, towerKey, towerName, towerRespells, towerSpellings, unifyTowerSpellings, atTopLevel, buildCtx, cardGoal, onMaxedRecord, recordMaxed, unmarkMaxed, entryGoal, buildPlan, cardWeight, copiesAtFusion, editedPack, editorSeasonEnd, fuseWithKards, gearQueue, gearWaiting, kardCost, kardStep, kasketPool, kasketPullCards, copiesToMax, copiesToThreshold, copyPhase, daysToAfford, endingSoon, endsBeforeAffordable, gearForecast, fLevel as F, isMaxed, isRealmKlashGear, keepWhenExpired, levelLabel, moveSeasonEnd, packDrops, packEndOnSave, packEV, packStatus, poolShare, pruneDone, rankPacks, rankTargets, recordPurchase, removeRarity, moveRarity, savePack, seasonEnd, seasonMoveOnSave, stretchedWeekEnds, suggestSeason, moveInGearOrder, stepCard, targetLevel,
 } from './engine';
 import { isKasketExcluded } from './kaskets';
 import { kardTable, normalize } from './normalize';
@@ -1507,6 +1507,93 @@ describe('planner', () => {
     const s = setup([card('a', F(9))], [pack('p', [{ cardId: 'a', chance: 100 }])], (s) => (s.currencies[0].balance = 1000));
     const souls = buildPlan(buildCtx(s), NOW).currencies[0];
     expect(souls.buys[0].count).toBe(1);
+  });
+});
+
+describe('holding a currency for a better pack', () => {
+  const at = (days: number) => new Date(NOW.getTime() + days * 86400000).toISOString();
+  const weak = pack('weak', [{ cardId: 'a', chance: 5 }]);
+  const best = pack('best', [{ cardId: 'b', chance: 100 }], { cost: 400 });
+  const souls = (packs: Pack[], balance: number, perDay?: number) =>
+    buildPlan(buildCtx(setup([card('a', F(4)), card('b', F(4))], packs, (s) => {
+      const c = s.currencies.find((x) => x.id === 'souls')!;
+      c.balance = balance;
+      if (perDay) c.perDay = perDay;
+      s.weights.closenessBonus = 0; // value goes up evenly with chance, so packs can tie exactly
+    })), NOW).currencies.find((c) => c.currencyId === 'souls')!;
+  const counts = (p: ReturnType<typeof souls>) => p.buys.map((b) => [b.pack.id, b.count]);
+
+  // Value: protects=currency is held for a better pack you can't afford yet; fails_when=the planner spends it on weaker
+  // packs you can afford; why_new=it used to spend everything it could; seam=none; no_claim=the hint's wording (PlanView)
+  it('buys nothing weaker while short for a better pack, then buys the better one', () => {
+    const short = souls([weak, best], 300);
+    expect(counts(short)).toEqual([]);
+    expect(short.saveFor).toMatchObject({ pack: { id: 'best' }, shortBy: 100, waits: true });
+    const second = souls([weak, best], 500); // buys one, then holds the 100 left for another
+    expect(counts(second)).toEqual([['best', 1]]);
+    expect(second.saveFor).toMatchObject({ pack: { id: 'best' }, shortBy: 300, waits: true });
+  });
+
+  // Value: protects=the weaker packs come back once the better one has expired or is out of purchases; fails_when=an
+  // expired or sold-out pack still holds the currency; why_new=new rule; seam=none; no_claim=none
+  it('goes back to the weaker packs once the better one has ended or run out', () => {
+    expect(counts(souls([weak, { ...best, endsAt: at(-1) }], 300))).toEqual([['weak', 3]]);
+    expect(counts(souls([weak, { ...best, maxPurchases: 1, purchased: 1 }], 300))).toEqual([['weak', 3]]);
+  });
+
+  // Value: protects=nothing is held for a pack the daily income can't reach before it ends, and it's named only when
+  // there's nothing else to save for; fails_when=the income or end date is ignored; why_new=new rule; seam=none; no_claim=none
+  it('holds for a pack that ends only if the daily income gets there in time', () => {
+    const ending = { ...best, endsAt: at(3) };
+    expect(counts(souls([weak, ending], 300, 50))).toEqual([]); // 2 days
+    const missed = souls([weak, ending], 300, 10); // 10 days
+    expect(counts(missed)).toEqual([['weak', 3]]);
+    expect(missed.saveFor).toMatchObject({ pack: { id: 'weak' }, waits: false });
+    const last = souls([{ ...weak, maxPurchases: 3 }, ending], 300, 10);
+    expect(counts(last)).toEqual([['weak', 3]]);
+    expect([last.saveFor?.pack.id, last.saveFor?.waits]).toEqual(['best', undefined]);
+    expect(counts(souls([weak, ending], 300))).toEqual([]); // no income to go by
+  });
+
+  // Value: protects=a dearer pack that isn't better holds nothing back; fails_when=any unaffordable pack blocks buys, or
+  // a tie goes to the one you can't afford; why_new=new rule; seam=none; no_claim=none
+  it('holds nothing for a dearer pack that is no better', () => {
+    const same = pack('same', [{ cardId: 'b', chance: 20 }], { cost: 400 });
+    const cheap = pack('cheap', [{ cardId: 'a', chance: 5 }]); // the same value per Soul
+    const plan = souls([same, cheap], 100);
+    expect(counts(plan)).toEqual([['cheap', 1]]);
+    expect(counts(souls([pack('poor', [{ cardId: 'b', chance: 1 }], { cost: 400 }), weak], 300))).toEqual([['weak', 3]]);
+  });
+
+  it('knows when a pack ends before the income covers it', () => {
+    const ending = { ...best, endsAt: at(3) };
+    expect([endsBeforeAffordable(ending, 100, 50, NOW), endsBeforeAffordable(ending, 100, 10, NOW)]).toEqual([false, true]);
+    expect([endsBeforeAffordable(ending, 100, undefined, NOW), endsBeforeAffordable(best, 100, 10, NOW)]).toEqual([false, false]);
+  });
+});
+
+describe('the buy to make first', () => {
+  const first = (s: AppState, id = 'souls') =>
+    buildPlan(buildCtx(s), NOW).currencies.find((c) => c.currencyId === id)!.buys.filter((b) => b.first).map((b) => b.pack.id);
+  const weak = pack('weak', [{ cardId: 'a', chance: 5 }], { maxPurchases: 1, endsAt: '2026-01-12T12:00:00' });
+  const best = pack('best', [{ cardId: 'b', chance: 60 }], { maxPurchases: 1 });
+
+  // Value: protects=the marked buy is the planner's best pick, not the top row; fails_when=first follows the list's order
+  // by end date; why_new=the pick order wasn't kept before; seam=none; no_claim=how the row looks (browser QA)
+  it('is the best pick, even when a weaker pack ends sooner and is listed above it', () => {
+    const s = setup([card('a', F(4)), card('b', F(4))], [weak, best], (d) => void (d.currencies.find((c) => c.id === 'souls')!.balance = 200));
+    expect(buildPlan(buildCtx(s), NOW).currencies[0].buys.map((b) => b.pack.id)).toEqual(['weak', 'best']);
+    expect(first(s)).toEqual(['best']);
+  });
+
+  // Value: protects=a pack that hasn't started is never marked as the one to buy first; fails_when=the on-sale check is
+  // dropped; why_new=upcoming packs are planned alongside the ones on sale; seam=none; no_claim=none
+  it('skips a pack that has not started, and marks nothing when only those are planned', () => {
+    const soon = { ...best, startsAt: '2026-01-11T12:00:00' };
+    const fund = (d: AppState) => void (d.currencies.find((c) => c.id === 'souls')!.balance = 200);
+    const cards = [card('a', F(4)), card('b', F(4))];
+    expect(first(setup(cards, [weak, soon], fund))).toEqual(['weak']);
+    expect(first(setup(cards, [soon], fund))).toEqual([]);
   });
 });
 

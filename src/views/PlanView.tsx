@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { noChange, useStore } from '../store';
 import { usePlan } from '../planner';
-import { REALM_KLASH_CURRENCY, daysToAfford, fuseWithKards, kardStep, levelLabel, rankPacks, rankTargets, recordPurchase, thresholdLevel, type CurrencyPlan, type Phase } from '../engine';
+import { REALM_KLASH_CURRENCY, daysToAfford, endsBeforeAffordable, fuseWithKards, kardStep, levelLabel, rankPacks, rankTargets, recordPurchase, thresholdLevel, type CurrencyPlan, type Phase } from '../engine';
 import { CardThumb, Chip, daysFromNow, FoldCard, fmt, FusionLabel, kardFooter, kardNotes, NumInput, RarityBadge, SOURCE_LABELS, targetLine, timeUntil } from '../ui';
 import { challengeFor, challengeWhen, useEvents } from '../events';
 import type { Pack } from '../types';
@@ -21,6 +21,11 @@ const PHASE_TONE: Record<Phase, ChipTone> = { unlock: 'unlock', toThreshold: 'wa
 
 /** A plan row: centred items, divider between consecutive rows. */
 const planRow = `${row} items-center`;
+/**
+ * Added to the planRow of the pack to buy first. A gold outline, so it isn't taken for a hint. It's a shadow, not a
+ * border, since the row's divider sets the border color; the negative margin keeps its text in line with the other rows.
+ */
+const firstRow = 'shadow-[inset_0_0_0_1px_var(--color-gold)] rounded-panel px-[0.6rem] -mx-[0.6rem]';
 /**
  * A row's text as a button (tap a pack in the plan to open it in Packs), styled like the plain row it replaces.
  * Pointer devices get a hover tint, matching the tap feedback on phones.
@@ -81,7 +86,7 @@ export default function PlanView({ goto, openPack }: { goto: (t: 'packs' | 'card
     const perDay = state.currencies.find((c) => c.id === currencyId)?.perDay;
     const days = saveFor && daysToAfford(saveFor.shortBy, perDay);
     if (!saveFor || !days) return null;
-    const endsFirst = saveFor.pack.endsAt && new Date(saveFor.pack.endsAt).getTime() < now.getTime() + days * 86400000;
+    const endsFirst = endsBeforeAffordable(saveFor.pack, saveFor.shortBy, perDay, now);
     return (
       <>
         {' '}
@@ -188,10 +193,10 @@ export default function PlanView({ goto, openPack }: { goto: (t: 'packs' | 'card
                   </span>
                 </div>
                 {c.buys.map((b) => (
-                  <div key={b.pack.id} className={planRow}>
+                  <div key={b.pack.id} className={b.first ? `${planRow} ${firstRow}` : planRow}>
                     <button className={rowLink} onClick={() => openPack(b.pack.id)} title="Show in Packs">
                       <span className={`${rowTitle} [&_b]:text-gold`}>
-                        {b.status === 'upcoming' ? 'Save for' : 'Buy'} <b>{b.count}×</b> {b.pack.name}
+                        {b.status === 'upcoming' ? 'Save for' : 'Buy'} <b>{b.count}×</b> {b.pack.name} {b.first && <Chip tone="limited">Buy first</Chip>}
                       </span>
                       <span className={note}>
                         {fmt(b.totalCost)} {curName(c.currencyId)} · value {fmt(b.ev)}
@@ -220,13 +225,14 @@ export default function PlanView({ goto, openPack }: { goto: (t: 'packs' | 'card
                     <p className={hint}>
                       Next best: <a onClick={() => openPack(c.saveFor!.pack.id)}>{c.saveFor.pack.name}</a>. You need {fmt(c.saveFor.shortBy)} more {curName(c.currencyId)} for another purchase.
                       {forecast(c)}
+                      {c.saveFor.waits && ` Hold your ${curName(c.currencyId)} for it: weaker packs wait until you buy it${c.saveFor.pack.endsAt ? ' or it ends' : ''}.`}
                     </p>
                   )
                 )}
               </div>
             ))}
           <p className={note}>
-            Tap a pack to jump to it in Packs, or <b>Bought one</b> to log a purchase here. Blood Ruby gear comes first, in the order set in Settings. Then limited-time packs are listed first, soonest-ending at the top. "Save for" means the pack hasn't started yet, so hold the currency for it.
+            Tap a pack to jump to it in Packs, or <b>Bought one</b> to log a purchase here. <b>Buy first</b> marks the best pack to buy now with each currency. Blood Ruby gear comes first, in the order set in Settings. Then limited-time packs are listed first, soonest-ending at the top. "Save for" means the pack hasn't started yet, so hold the currency for it.
           </p>
         </FoldCard>
 
