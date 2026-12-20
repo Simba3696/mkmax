@@ -117,7 +117,7 @@ Each is explained under [Reading the Plan](#reading-the-plan).
 | **Kasket** | A shop pack that gives one random card of a rarity you don't own, or one you haven't maxed once you own them all. The app works out its odds from your cards. See [Kaskets](#kaskets). |
 | **Value, value per buy, efficiency** | Scores with no unit. See [Pack ranking](#pack-ranking). |
 | **Limited-time pack, permanent** | A limited-time pack has an end date. A permanent pack has none. |
-| **Buy, Save for, Next, Next best** | Lines in What to buy. See [What to buy](#what-to-buy). |
+| **Buy, Buy first, Save for, Next, Next best** | Lines in What to buy. See [What to buy](#what-to-buy). |
 
 ## The screen and getting around
 
@@ -417,20 +417,22 @@ Realm Klash seasons last 2 weeks. Each season the Blood Ruby store swaps its cha
 Each currency with something worth buying gets its own part, headed "spend X of Y · Z left": what the plan spends (including Save for rows), your balance, and what's left.
 
 - **Buy N×** is a pack to buy now. **Save for N×** is a pack that hasn't started yet: hold the currency for it. Save for rows have no **Bought one**.
+- **Buy first** marks one highlighted row per currency: the pack on sale now that the plan picks before the others, so start there. It can be anywhere in the list, since the list goes by end date. For Blood Rubies it's the gear the plan is maxing first. It's worked out again after every purchase you log, so it can move to another pack.
 - "value v" adds up the N buys, each worth a bit less than the one before, since every buy brings your cards closer to their goals.
 - Gear comes first, then packs by end date, with permanent packs last.
 - N never goes past the purchases left.
-- Free, expired and worthless packs are never listed.
+- Free, expired and worthless packs are never listed. Weaker packs aren't either while the plan holds your currency for a better one (see [Next best and Next](#next-best-and-next)).
 
 **Buying from the Plan:** each Buy row has **Bought one**. A store item is logged right there (cost deducted, copy added to its card). A random pack is logged too, then Packs opens at that pack with **What did you pull?** showing. If the purchase maxes a card, the Undo bar adds "· … is maxed and removed".
 
 **How it chooses:** currencies are planned in the order listed in Settings, so a currency lower in the list sees cards the others already cover as worth less. The order is Souls, Blood Rubies, Dragon Krystals, with any currency you add at the end, and it can't be changed. The rest is in [How it works](how-it-works.md#scoring).
 
-The note at the bottom repeats the basics: tap a pack to jump to it, Blood Ruby gear comes first, limited-time packs are listed soonest-ending first, and Save for means hold the currency.
+The note at the bottom repeats the basics: tap a pack to jump to it, Buy first marks the best pack to buy now, Blood Ruby gear comes first, limited-time packs are listed soonest-ending first, and Save for means hold the currency.
 
 ### Next best and Next
 
-- **Next best** is the pack the plan would buy next if you had more of that currency after its other buys. It can be a pack that hasn't started. "You need N more" is counted from what's left after the plan's buys.
+- **Next best** is the pack to save for: the one the plan would buy next if you had more of that currency after its other buys. It can be a pack that hasn't started. "You need N more" is counted from what's left after the plan's buys.
+- **Holding your currency:** when the Next best pack is better value than anything you can afford, the plan leaves the weaker packs out and says "Hold your Souls for it". They come back once you've bought it and nothing better is left to save for, or when it ends or runs out of purchases. If your daily income can't cover it before it ends, the plan holds nothing back for it. With no daily income set, the plan can't tell, so it holds until the pack ends.
 - **Next** (Blood Rubies) is the next Realm Klash gear copy you can't afford yet. "Packs wait until the gear is maxed": no other Blood Ruby pack is planned until you can buy it.
 - **When you can afford it:** in Settings → Currencies, the number next to each currency is roughly how much you get a day (Blood Rubies start at 65). With it, a **Next** or **Next best** hint says about how many days until you can afford that pack and on what date. "It ends before then." warns that the pack ends first. Leave the number empty for currencies with no steady income.
 
@@ -542,7 +544,7 @@ One box per rarity. Kameo rarities, including the built-in Diamond Kameo and Gol
 
 ### Currencies
 
-- Each currency has a name and a per-day number: roughly how much you get each day. With it, the plan says when you can afford what it's saving for.
+- Each currency has a name and a per-day number: roughly how much you get each day. With it, the plan says when you can afford what it's saving for, and doesn't hold currency for a pack that ends before then.
 - Balances live in the Plan's Wallet, not here.
 - **✕** is greyed out while a pack uses the currency. Removing one has Undo, which also brings back its balance and per-day number.
 - **+ Currency** adds one.
@@ -654,7 +656,7 @@ The art doesn't count as a change for sync: every device adds the same art by it
 - Packs that only drop maxed or untracked cards.
 - Blood Rubies being held for the Realm Klash gear.
 
-**A pack I added never shows in What to buy.** The same list, plus **Cards per purchase** or a chance entered wrong.
+**A pack I added never shows in What to buy.** The same list, plus **Cards per purchase** or a chance entered wrong, or currency being held for a better pack you can't afford yet (see [Next best and Next](#next-best-and-next)).
 
 **Blood Ruby packs are missing while a seasonal item is leaving.** That's on purpose: gear comes first, and there's no override. Change the gear order, or wait until the gear is maxed.
 

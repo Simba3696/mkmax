@@ -46,7 +46,7 @@
 
 ## How it decides
 
-Every copy of a card gets a value based on where it takes the card: unlocking it, reaching F3 (where Fusion Up Kards start to work), normal fusion, or steps your kards would cover anyway. Guest cards get extra weight, and Kameos and Elder challenge Kameos get less. A pack's value is the expected value of its drops. The planner keeps buying the affordable pack with the best value per cost, updating your expected progress after each buy so repeat buys count for less. Every weight and fusion cost can be edited in Settings.
+Every copy of a card gets a value based on where it takes the card: unlocking it, reaching F3 (where Fusion Up Kards start to work), normal fusion, or steps your kards would cover anyway. Guest cards get extra weight, and Kameos and Elder challenge Kameos get less. A pack's value is the expected value of its drops. The planner keeps buying the pack with the best value per cost, updating your expected progress after each buy so repeat buys count for less. When the best pack costs more than you have left, it holds the currency for that pack instead of spending it on weaker ones. Every weight and fusion cost can be edited in Settings.
 
 The full model is in [How it works](docs/how-it-works.md).
 
