@@ -17,19 +17,29 @@ export const UNREADABLE_KEY = 'mkmax:v1:unreadable';
  */
 const OUTDATED_KEY = 'mkmax:v1:outdated';
 
-export function savedByOutdatedApp() {
-  try {
-    return localStorage.getItem(OUTDATED_KEY) !== null;
-  } catch {
-    return false;
-  }
-}
+/**
+ * Whether this tab's data is the outdated build's, from `load` until this tab's data is replaced. Kept per tab as well as
+ * in the key: two tabs open on the same save both hold the raised levels in memory, and when one pulls the gist's copy
+ * and clears the key, the other still has them, so it must keep pulling rather than upload them (or offer to, as Keep
+ * mine). Storage that refuses the key still leaves this tab knowing.
+ */
+let outdatedHere = false;
+export const savedByOutdatedApp = () => outdatedHere;
 
 export function clearOutdatedSave() {
+  outdatedHere = false;
   try {
     localStorage.removeItem(OUTDATED_KEY);
   } catch {
     /* storage blocked, so it was never set */
+  }
+}
+
+function outdatedKeySet() {
+  try {
+    return localStorage.getItem(OUTDATED_KEY) !== null;
+  } catch {
+    return false;
   }
 }
 
@@ -39,10 +49,11 @@ export function clearOutdatedSave() {
  */
 function markIfOutdated(saved: AppState) {
   if (!fromOutdatedApp(saved) || !loadSyncConfig()) return;
+  outdatedHere = true;
   try {
     localStorage.setItem(OUTDATED_KEY, '1');
   } catch {
-    /* storage full or blocked; nothing more to do */
+    /* storage full or blocked; this tab still knows */
   }
 }
 
@@ -71,6 +82,8 @@ export const savedText = () => localStorage.getItem(KEY);
 export function load(): AppState {
   let raw: string | null = null;
   heldForNewerApp = false;
+  // Marked by an earlier load, whose first save already rewrote the data at the current version.
+  outdatedHere = outdatedKeySet();
   try {
     raw = localStorage.getItem(KEY);
     if (!raw) return defaultState();

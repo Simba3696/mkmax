@@ -134,9 +134,10 @@ describe('loading the saved data', () => {
     expect(savedByOutdatedApp()).toBe(false);
   });
 
-  // Value: protects=a save with no version field (older than version 2) is marked too, and blocked storage for the marker
-  // neither throws nor reads as marked; fails_when=the check reads only version 2, or a storage error escapes load;
-  // why_new=markIfOutdated's missing-version and catch branches had no test; seam=none; no_claim=sync behaviour
+  // Value: protects=a save with no version field (older than version 2) is marked too, and storage that blocks the
+  // marker neither throws nor loses the mark for this tab; fails_when=the check reads only version 2, a storage error
+  // escapes load, or the mark lives only in storage; why_new=markIfOutdated's missing-version and catch branches had no
+  // test; seam=none; no_claim=sync behaviour
   it('marks a save with no version, and copes with storage that blocks the mark', () => {
     storage.setItem('mkmax:sync', syncConfig(5000));
     const { version: _v, ...noVersion } = defaultState();
@@ -152,8 +153,21 @@ describe('loading the saved data', () => {
     storage.getItem = (k: string) => (blocked(k), getItem.call(storage, k));
     storage.removeItem = (k: string) => (blocked(k), removeItem.call(storage, k));
     expect(() => load()).not.toThrow();
-    expect(savedByOutdatedApp()).toBe(false);
+    expect(savedByOutdatedApp()).toBe(true);
     expect(() => clearOutdatedSave()).not.toThrow();
+    expect(savedByOutdatedApp()).toBe(false);
+  });
+
+  // Value: protects=a second tab open on the same outdated save stays marked when the first tab pulls the gist's copy
+  // and clears the shared key, so it never uploads the raised levels it still holds; fails_when=the mark is read from
+  // storage on every sync; why_new=second-look attack reader on PR #32; seam=another tab is played by removing the key
+  // directly; no_claim=how sync acts on the mark (syncLoop.test.ts)
+  it('keeps this tab marked when another tab clears the mark', () => {
+    storage.setItem('mkmax:sync', syncConfig(5000));
+    storage.setItem('mkmax:v1', JSON.stringify({ ...defaultState(), version: 2, updatedAt: 5000 }));
+    load();
+    storage.removeItem('mkmax:v1:outdated');
+    expect(savedByOutdatedApp()).toBe(true);
   });
 
   it('with sync off, saves no sync settings', () => {
