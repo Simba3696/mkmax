@@ -2,7 +2,7 @@
 // GitHub, the app state and timers passed in, so tests can run two devices against one fake gist. store.tsx wires it
 // to React.
 import type { AppState } from './types';
-import { NEWER_MESSAGE, OUTDATED_MESSAGE, UNREADABLE_MESSAGE, decideSync, fromNewerApp, fromOutdatedApp, sameData, stamp, type SyncConfig } from './sync';
+import { NEWER_MESSAGE, OUTDATED_MESSAGE, OUTDATED_SAVE_MESSAGE, UNREADABLE_MESSAGE, decideSync, fromNewerApp, fromOutdatedApp, sameData, stamp, type SyncConfig } from './sync';
 
 export type SyncStatus =
   | { kind: 'off' }
@@ -38,6 +38,13 @@ export interface SyncDeps {
    * still looking for the gist just goes back to off; one that has found it stays connected and its first sync stops).
    */
   held: () => boolean;
+  /**
+   * This device's data was loaded from a save an outdated build wrote while sync was on (savedByOutdatedApp in
+   * storage.ts), so it may hold every level raised by one. It's never uploaded; the gist's copy is pulled over it.
+   */
+  outdatedSave: () => boolean;
+  /** The gist's copy has replaced this device's data, so it's no longer the outdated build's. */
+  clearOutdatedSave: () => void;
   now: () => number;
 }
 
@@ -111,6 +118,12 @@ export class SyncLoop {
     this.deps.lookForUpdate();
   }
 
+  /** Replace this device's data with the gist's copy, which is then no outdated build's save. */
+  private takeRemote(remote: AppState) {
+    this.deps.applyRemote(remote);
+    this.deps.clearOutdatedSave();
+  }
+
   /** Edits made while a request was out still need pushing. */
   private pushLaterEdits() {
     if (this.cfg && stamp(this.deps.getState()) > this.cfg.baseUpdatedAt) this.deps.schedulePush();
@@ -136,9 +149,15 @@ export class SyncLoop {
       const remote = await this.deps.readRemote(cfg);
       if (this.stopped(cfg)) return;
       const local = this.deps.getState();
-      const action = decideSync(remote, local, cfg.baseUpdatedAt);
+      const action = decideSync(remote, local, cfg.baseUpdatedAt, this.deps.outdatedSave());
       if (action === 'newer') {
         this.waitForNewerApp();
+        return;
+      }
+      // Neither copy is the user's real data. An up-to-date device's next sync overwrites the gist's ('outdated'), and
+      // this device's next sync then pulls that.
+      if (action === 'bothOutdated') {
+        this.deps.onStatus({ kind: 'error', message: OUTDATED_SAVE_MESSAGE });
         return;
       }
       if (action !== 'none' && action !== 'outdated' && this.unreadable(remote)) return;
@@ -156,7 +175,7 @@ export class SyncLoop {
         return;
       }
       if (action === 'pull') {
-        this.deps.applyRemote(remote!);
+        this.takeRemote(remote!);
         this.setConfig({ ...cfg, baseUpdatedAt: stamp(remote) });
       } else if (action === 'push') {
         await this.deps.writeRemote(cfg, local);
@@ -229,7 +248,7 @@ export class SyncLoop {
     this.conflict = null;
     if (keep === 'theirs') {
       try {
-        this.deps.applyRemote(shown);
+        this.takeRemote(shown);
       } catch {
         // Left unagreed, so the regular pulls neither push nor ask again while this build can't read it.
         this.waitForReadableApp();

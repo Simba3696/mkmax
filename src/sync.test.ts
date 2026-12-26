@@ -55,6 +55,18 @@ describe('decideSync', () => {
     expect(decideSync(old, at(10), 10)).toBe('outdated');
   });
 
+  it('never keeps this device’s copy over the gist’s when its own save came from such a build', () => {
+    const old = { ...at(30), version: 2 } as unknown as ReturnType<typeof at>;
+    // The gist's copy is outdated too (often this device's own upload): nothing moves.
+    expect(decideSync(old, at(40), 30, true)).toBe('bothOutdated');
+    // A current copy is pulled, though on stamps alone this device would push it, or ask.
+    expect(decideSync(at(5), at(20), 10, true)).toBe('pull');
+    expect(decideSync(withCard(15), at(20), 10, true)).toBe('pull');
+    // One from a newer build still waits, and with no gist file this copy is all there is.
+    expect(decideSync({ ...at(30), version: 99 } as unknown as ReturnType<typeof at>, at(20), 10, true)).toBe('newer');
+    expect(decideSync(null, at(20), 10, true)).toBe('push');
+  });
+
   it('neither pulls nor pushes data from a newer build, even if only this device changed', () => {
     const newer = { ...at(30), version: at().version + 1 } as unknown as ReturnType<typeof at>;
     expect(decideSync(newer, at(20), 10)).toBe('newer');

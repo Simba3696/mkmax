@@ -3,11 +3,48 @@
 import type { AppState } from './types';
 import { defaultState } from './defaults';
 import { normalize } from './normalize';
-import { fromNewerApp, loadSyncConfig, saveSyncConfig } from './sync';
+import { fromNewerApp, fromOutdatedApp, loadSyncConfig, saveSyncConfig } from './sync';
 
 const KEY = 'mkmax:v1';
 /** A save that couldn't be read, kept until the user downloads or discards it. */
 export const UNREADABLE_KEY = 'mkmax:v1:unreadable';
+/**
+ * Set while this device's data came from a save an outdated build (version 2 or lower, see fromOutdatedApp) wrote with
+ * sync on. Those builds raised every level by one when they pulled newer data, so the data isn't trusted: sync never
+ * uploads it and pulls the gist's copy over it instead. A key of its own, since the first save after loading rewrites
+ * the data at the current version, and it has to outlast reloads and Disconnect until the gist's copy (or a backup the
+ * user restores) replaces it.
+ */
+const OUTDATED_KEY = 'mkmax:v1:outdated';
+
+export function savedByOutdatedApp() {
+  try {
+    return localStorage.getItem(OUTDATED_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+export function clearOutdatedSave() {
+  try {
+    localStorage.removeItem(OUTDATED_KEY);
+  } catch {
+    /* storage blocked, so it was never set */
+  }
+}
+
+/**
+ * With sync off there's no other copy, and no way for the old build to have pulled one, so the save is the user's own
+ * data and loads as usual.
+ */
+function markIfOutdated(saved: AppState) {
+  if (!fromOutdatedApp(saved) || !loadSyncConfig()) return;
+  try {
+    localStorage.setItem(OUTDATED_KEY, '1');
+  } catch {
+    /* storage full or blocked; nothing more to do */
+  }
+}
 
 /**
  * The save is from a newer version of MK Max: this build started on it (a deploy rolled back past a version bump), or
@@ -39,6 +76,7 @@ export function load(): AppState {
     if (!raw) return defaultState();
     const saved = JSON.parse(raw);
     heldForNewerApp = fromNewerApp(saved);
+    markIfOutdated(saved);
     return normalize(saved);
   } catch {
     // A newer save this copy can't read stays where it is too: the newer build reads it once the app updates.

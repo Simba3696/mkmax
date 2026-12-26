@@ -118,12 +118,20 @@ export const sameData = (a: AppState, b: AppState) => canonical({ ...a, updatedA
 /**
  * Builds up to 9d1ef68 (2026-09-28) wrote version 2 and treated any other version as the old F1-based format,
  * so a copy of one still open on another device raised every level by one when it pulled newer data, then
- * synced that back as version 2. Data saved as version 2 or lower is from one of those builds and never pulled.
+ * synced that back as version 2. Data saved as version 2 or lower is from one of those builds and never pulled; nor
+ * is this device's own copy ever pushed after it loaded such a save (savedByOutdatedApp in storage.ts).
  */
 export const fromOutdatedApp = (s: AppState) => ((s.version as number | undefined) ?? 1) <= 2;
 
 export const OUTDATED_MESSAGE =
   'Another device synced data from an old version of MK Max, which raises every level by one. This device’s copy was kept and uploaded over it. Close MK Max on your other devices and open it again to update them.';
+
+/**
+ * Shown while this device's own save came from an outdated build (see savedByOutdatedApp in storage.ts) and the gist's
+ * copy did too, so neither holds the user's real levels.
+ */
+export const OUTDATED_SAVE_MESSAGE =
+  'This device’s data was saved by an old version of MK Max, which raises every level by one, and so was the copy in your gist. This device won’t upload it. Open MK Max on a device that was already up to date: it uploads its copy, and this device then downloads it.';
 
 const VERSION = defaultState().version;
 
@@ -148,11 +156,23 @@ export const UNREADABLE_MESSAGE =
  * Only one side changed → that side wins; both changed → the user decides. Data from an outdated app is
  * replaced with this device's copy; data from a newer app is left alone, and so is this device's copy. Two copies that differ only in their stamp aren't a conflict: both devices
  * made the same change by themselves (like moving the Realm Klash season end from the schedule).
+ *
+ * `outdatedSave`: this device's own copy was loaded from an outdated build's save, so it's never kept over the gist's.
+ * The gist's copy is pulled whatever the stamps say, and if that one is outdated too, nothing moves ('bothOutdated')
+ * until an up-to-date device overwrites it. Without this, the device itself, once updated, read the outdated copy in the
+ * gist (its own upload) as 'outdated' and pushed its own copy, the same data, over it as current (2026-12-26).
  */
-export function decideSync(remote: AppState | null, local: AppState, base: number): 'pull' | 'push' | 'conflict' | 'none' | 'outdated' | 'newer' {
+export function decideSync(
+  remote: AppState | null,
+  local: AppState,
+  base: number,
+  outdatedSave = false,
+): 'pull' | 'push' | 'conflict' | 'none' | 'outdated' | 'newer' | 'bothOutdated' {
+  // No gist file: this device's copy is the only one left.
   if (!remote) return 'push';
-  if (fromOutdatedApp(remote)) return 'outdated';
+  if (fromOutdatedApp(remote)) return outdatedSave ? 'bothOutdated' : 'outdated';
   if (fromNewerApp(remote)) return 'newer';
+  if (outdatedSave) return 'pull';
   const remoteMoved = stamp(remote) > base;
   const localMoved = stamp(local) > base;
   if (remoteMoved && localMoved) return stamp(remote) === stamp(local) || sameData(remote, local) ? 'none' : 'conflict';

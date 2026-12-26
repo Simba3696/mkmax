@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { defaultState } from './defaults';
-import { UNREADABLE_KEY, discardUnreadable, holdIfNewer, load, loadUnreadable, save, savedByNewerApp, savedText } from './storage';
+import { UNREADABLE_KEY, clearOutdatedSave, discardUnreadable, holdIfNewer, load, loadUnreadable, save, savedByNewerApp, savedByOutdatedApp, savedText } from './storage';
 
 /** A stand-in for the browser's localStorage, which Vitest's Node environment doesn't have. */
 class MemoryStorage {
@@ -106,6 +106,54 @@ describe('loading the saved data', () => {
     expect(holdIfNewer('mkmax:v1', newer)).toBe(true);
     save(defaultState());
     expect([savedByNewerApp(), storage.getItem('mkmax:v1'), savedText()]).toEqual([true, newer, newer]);
+  });
+
+  // Value: protects=with sync on, a save an outdated build wrote is marked when it loads, and stays marked after the
+  // first save rewrites it at the current version and the app reloads, until it's cleared; fails_when=the marker is
+  // only worked out from the save's version, so a reload after that first save forgets it and the next sync uploads the
+  // raised levels; why_new=the 2026-12-26 sync wipe; seam=none; no_claim=what sync does with the marker (syncLoop.test.ts)
+  it('with sync on, marks a save from an outdated build until it’s cleared, through saves and reloads', () => {
+    storage.setItem('mkmax:sync', syncConfig(5000));
+    storage.setItem('mkmax:v1', JSON.stringify({ ...defaultState(), version: 2, updatedAt: 5000 }));
+    save(load());
+    expect([savedByOutdatedApp(), JSON.parse(storage.getItem('mkmax:v1')!).version]).toEqual([true, defaultState().version]);
+    load();
+    expect(savedByOutdatedApp()).toBe(true);
+    clearOutdatedSave();
+    load();
+    expect(savedByOutdatedApp()).toBe(false);
+  });
+
+  it('doesn’t mark an outdated build’s save with sync off, or a current save', () => {
+    storage.setItem('mkmax:v1', JSON.stringify({ ...defaultState(), version: 2 }));
+    load();
+    expect(savedByOutdatedApp()).toBe(false);
+    storage.setItem('mkmax:sync', syncConfig(5000));
+    storage.setItem('mkmax:v1', JSON.stringify(defaultState()));
+    load();
+    expect(savedByOutdatedApp()).toBe(false);
+  });
+
+  // Value: protects=a save with no version field (older than version 2) is marked too, and blocked storage for the marker
+  // neither throws nor reads as marked; fails_when=the check reads only version 2, or a storage error escapes load;
+  // why_new=markIfOutdated's missing-version and catch branches had no test; seam=none; no_claim=sync behaviour
+  it('marks a save with no version, and copes with storage that blocks the mark', () => {
+    storage.setItem('mkmax:sync', syncConfig(5000));
+    const { version: _v, ...noVersion } = defaultState();
+    storage.setItem('mkmax:v1', JSON.stringify(noVersion));
+    load();
+    expect(savedByOutdatedApp()).toBe(true);
+    clearOutdatedSave();
+    const blocked = (k: string) => {
+      if (k === 'mkmax:v1:outdated') throw new Error('blocked');
+    };
+    const { getItem, setItem, removeItem } = storage;
+    storage.setItem = (k: string, v: string) => (blocked(k), setItem.call(storage, k, v));
+    storage.getItem = (k: string) => (blocked(k), getItem.call(storage, k));
+    storage.removeItem = (k: string) => (blocked(k), removeItem.call(storage, k));
+    expect(() => load()).not.toThrow();
+    expect(savedByOutdatedApp()).toBe(false);
+    expect(() => clearOutdatedSave()).not.toThrow();
   });
 
   it('with sync off, saves no sync settings', () => {
