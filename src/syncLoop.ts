@@ -2,7 +2,7 @@
 // GitHub, the app state and timers passed in, so tests can run two devices against one fake gist. store.tsx wires it
 // to React.
 import type { AppState } from './types';
-import { NEWER_MESSAGE, OUTDATED_MESSAGE, OUTDATED_SAVE_MESSAGE, UNREADABLE_MESSAGE, decideSync, fromNewerApp, fromOutdatedApp, sameData, stamp, type SyncConfig } from './sync';
+import { NEWER_MESSAGE, OUTDATED_MESSAGE, OUTDATED_SAVE_ALONE_MESSAGE, OUTDATED_SAVE_MESSAGE, UNREADABLE_MESSAGE, decideSync, fromNewerApp, fromOutdatedApp, sameData, stamp, type SyncConfig } from './sync';
 
 export type SyncStatus =
   | { kind: 'off' }
@@ -15,7 +15,8 @@ export type SyncStatus =
 export interface SyncDeps {
   readRemote: (cfg: SyncConfig) => Promise<AppState | null>;
   writeRemote: (cfg: SyncConfig, state: AppState) => Promise<void>;
-  findOrCreateGist: (token: string, state: AppState) => Promise<{ gistId: string; created: boolean }>;
+  /** With no state, finds only: null when there is no gist. */
+  findOrCreateGist: (token: string, state: AppState | null) => Promise<{ gistId: string; created: boolean } | null>;
   /** This device's current data, including edits made while a request was out. */
   getState: () => AppState;
   /** Replace this device's data with the gist's copy (which the store normalizes, and which clears Undo). */
@@ -156,8 +157,8 @@ export class SyncLoop {
       }
       // Neither copy is the user's real data. An up-to-date device's next sync overwrites the gist's ('outdated'), and
       // this device's next sync then pulls that.
-      if (action === 'bothOutdated') {
-        this.deps.onStatus({ kind: 'error', message: OUTDATED_SAVE_MESSAGE });
+      if (action === 'bothOutdated' || action === 'outdatedAlone') {
+        this.deps.onStatus({ kind: 'error', message: action === 'bothOutdated' ? OUTDATED_SAVE_MESSAGE : OUTDATED_SAVE_ALONE_MESSAGE });
         return;
       }
       if (action !== 'none' && action !== 'outdated' && this.unreadable(remote)) return;
@@ -209,12 +210,18 @@ export class SyncLoop {
     try {
       // The copy a new gist is made from; edits made while GitHub answers come after it and still need pushing.
       const snap = this.deps.getState();
-      const { gistId, created } = await this.deps.findOrCreateGist(token, snap);
+      // Data an outdated build saved never seeds a new gist; an existing one's copy is pulled over it on the first sync.
+      const found = await this.deps.findOrCreateGist(token, this.deps.outdatedSave() ? null : snap);
       // Another tab saved data from a newer version meanwhile: save no settings for it to sync with.
       if (this.deps.held()) {
         this.deps.onStatus({ kind: 'off' });
         return false;
       }
+      if (!found) {
+        this.deps.onStatus({ kind: 'error', message: OUTDATED_SAVE_ALONE_MESSAGE });
+        return false;
+      }
+      const { gistId, created } = found;
       // A new gist already holds this device's data; an existing one gets compared on the first sync.
       this.setConfig({ token, gistId, baseUpdatedAt: created ? stamp(snap) : 0 });
       this.deps.onStatus({ kind: 'idle', at: created ? this.deps.now() : null });

@@ -71,14 +71,18 @@ interface Gist {
   files: Record<string, { content?: string; truncated?: boolean; raw_url: string } | undefined>;
 }
 
-/** Reuse this account's MK Max gist if one exists, otherwise create a secret one seeded with `state`. */
-export async function findOrCreateGist(token: string, state: AppState): Promise<{ gistId: string; created: boolean }> {
+/**
+ * Reuse this account's MK Max gist if one exists, otherwise create a secret one seeded with `state`; with no `state`,
+ * null rather than create one.
+ */
+export async function findOrCreateGist(token: string, state: AppState | null): Promise<{ gistId: string; created: boolean } | null> {
   for (let page = 1; page <= 10; page++) {
     const gists = await gh<Gist[]>(token, `/gists?per_page=100&page=${page}`);
     const hit = gists.find((g) => g.description === DESCRIPTION && g.files[FILE]);
     if (hit) return { gistId: hit.id, created: false };
     if (gists.length < 100) break;
   }
+  if (!state) return null;
   const created = await gh<Gist>(token, '/gists', {
     method: 'POST',
     body: JSON.stringify({ description: DESCRIPTION, public: false, files: { [FILE]: { content: JSON.stringify(state) } } }),
@@ -133,6 +137,14 @@ export const OUTDATED_MESSAGE =
 export const OUTDATED_SAVE_MESSAGE =
   'This device’s data was saved by an old version of MK Max, which raises every level by one, and so was the copy in your gist. This device won’t upload it. Open MK Max on a device that was already up to date: it uploads its copy, and this device then downloads it.';
 
+/**
+ * Shown while this device's own save came from an outdated build and there's no synced copy to download in its place
+ * (the gist has no data file, or there's no MK Max gist to connect to). The old build only raised levels by pulling
+ * another device's data, so the right copy is on that device or in a backup.
+ */
+export const OUTDATED_SAVE_ALONE_MESSAGE =
+  'This device’s data was saved by an old version of MK Max, which raises every level by one, and there’s no synced copy to download in its place. This device won’t upload it. Turn on sync on a device that was already up to date, and this device then downloads its copy, or restore a backup with Import backup in Settings → Data.';
+
 const VERSION = defaultState().version;
 
 /**
@@ -160,16 +172,18 @@ export const UNREADABLE_MESSAGE =
  * `outdatedSave`: this device's own copy was loaded from an outdated build's save, so it's never kept over the gist's.
  * The gist's copy is pulled whatever the stamps say, and if that one is outdated too, nothing moves ('bothOutdated')
  * until an up-to-date device overwrites it. Without this, the device itself, once updated, read the outdated copy in the
- * gist (its own upload) as 'outdated' and pushed its own copy, the same data, over it as current (2026-12-26).
+ * gist (its own upload) as 'outdated' and pushed its own copy, the same data, over it as current (2026-12-26). With no
+ * gist file it isn't uploaded either ('outdatedAlone'): another device that finds the gist empty would push its own, but
+ * one that finds the raised levels there, newer than what it last agreed, would pull them.
  */
 export function decideSync(
   remote: AppState | null,
   local: AppState,
   base: number,
   outdatedSave = false,
-): 'pull' | 'push' | 'conflict' | 'none' | 'outdated' | 'newer' | 'bothOutdated' {
+): 'pull' | 'push' | 'conflict' | 'none' | 'outdated' | 'newer' | 'bothOutdated' | 'outdatedAlone' {
   // No gist file: this device's copy is the only one left.
-  if (!remote) return 'push';
+  if (!remote) return outdatedSave ? 'outdatedAlone' : 'push';
   if (fromOutdatedApp(remote)) return outdatedSave ? 'bothOutdated' : 'outdated';
   if (fromNewerApp(remote)) return 'newer';
   if (outdatedSave) return 'pull';

@@ -62,9 +62,10 @@ describe('decideSync', () => {
     // A current copy is pulled, though on stamps alone this device would push it, or ask.
     expect(decideSync(at(5), at(20), 10, true)).toBe('pull');
     expect(decideSync(withCard(15), at(20), 10, true)).toBe('pull');
-    // One from a newer build still waits, and with no gist file this copy is all there is.
+    // One from a newer build still waits, and with no gist file this copy still isn't uploaded.
     expect(decideSync({ ...at(30), version: 99 } as unknown as ReturnType<typeof at>, at(20), 10, true)).toBe('newer');
-    expect(decideSync(null, at(20), 10, true)).toBe('push');
+    expect(decideSync(null, at(20), 10, true)).toBe('outdatedAlone');
+    expect(decideSync(null, at(20), 10)).toBe('push');
   });
 
   it('neither pulls nor pushes data from a newer build, even if only this device changed', () => {
