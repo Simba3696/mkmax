@@ -5,7 +5,7 @@ import { pruneDone } from './engine';
 import { NEWER_SAVE_MESSAGE, findOrCreateGist, loadSyncConfig, readRemote, saveSyncConfig, writeRemote } from './sync';
 import { SyncLoop, type SyncStatus } from './syncLoop';
 import { checkForAppUpdate } from './appUpdate';
-import { discardUnreadable as removeUnreadable, holdIfNewer, load, loadUnreadable, save, savedByNewerApp } from './storage';
+import { clearOutdatedSave, discardUnreadable as removeUnreadable, holdIfNewer, load, loadUnreadable, save, savedByNewerApp, savedByOutdatedApp } from './storage';
 
 export { normalize };
 export type { SyncStatus };
@@ -141,6 +141,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           cancelPush: () => clearTimeout(pushTimer.current),
           lookForUpdate: () => void checkForAppUpdate(),
           held: savedByNewerApp,
+          outdatedSave: savedByOutdatedApp,
+          clearOutdatedSave,
           now: () => Date.now(),
         },
         loadSyncConfig(),
@@ -228,6 +230,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const replace = (s: AppState) => {
     if (savedByNewerApp()) return;
+    // The user picked this data (a backup they restored, say), so sync uploads it as usual rather than pulling over it.
+    clearOutdatedSave();
     const next = { ...structuredClone(s), updatedAt: loop.nextStamp() };
     pruneDone(next);
     stateRef.current = next;

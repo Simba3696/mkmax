@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultState } from './defaults';
-import { OUTDATED_MESSAGE, type SyncConfig } from './sync';
+import { OUTDATED_MESSAGE, OUTDATED_SAVE_ALONE_MESSAGE, OUTDATED_SAVE_MESSAGE, stamp, type SyncConfig } from './sync';
 import { SyncLoop, type SyncStatus } from './syncLoop';
 import type { AppState } from './types';
 
@@ -53,6 +53,8 @@ function device(gist: FakeGist, state: AppState = defaultState(), cfg: SyncConfi
     lookedForUpdate: 0,
     /** Another tab saved data from a newer version (the store holds the save then). */
     held: false,
+    /** Its data was loaded from an outdated build's save (storage.ts marks it). */
+    outdatedSave: false,
     settled: false,
     /** Whether this device's build can load a copy; the store's normalize throws on one it can't. */
     readable: (_s: AppState) => true,
@@ -73,6 +75,7 @@ function device(gist: FakeGist, state: AppState = defaultState(), cfg: SyncConfi
       findOrCreateGist: async (_token, s) => {
         await gist.gate('finds');
         if (gist.data) return { gistId: 'g1', created: false };
+        if (!s) return null;
         gist.data = structuredClone(s);
         return { gistId: 'g1', created: true };
       },
@@ -90,6 +93,8 @@ function device(gist: FakeGist, state: AppState = defaultState(), cfg: SyncConfi
       cancelPush: () => {},
       lookForUpdate: () => void d.lookedForUpdate++,
       held: () => d.held,
+      outdatedSave: () => d.outdatedSave,
+      clearOutdatedSave: () => (d.outdatedSave = false),
       now: () => clock + skew,
     },
     cfg,
@@ -726,6 +731,109 @@ describe('sync loop', () => {
     expect(phone.status.kind).toBe('error');
     expect(names(gist.data)).toEqual(['Scorpion']);
     expect(gist.data!.updatedAt!).toBeGreaterThan(desktop.state.updatedAt!);
+  });
+
+  // Value: protects=a device whose own save an outdated build wrote, once updated, never uploads that data, not even
+  // over the gist's outdated copy (its own upload), and downloads the up-to-date device's copy once that device
+  // overwrites the gist; fails_when=the updated device reads the gist's version 2 copy as 'outdated' and pushes its own
+  // copy, the same raised levels, as current (the 2026-12-26 sync wipe: 87 cards left the list and the Maxed record went
+  // from 423 to 11); why_new=the outdated-build guard only looked at the gist's copy; seam=the device's outdatedSave
+  // flag stands in for storage.ts's marker; no_claim=load() setting the marker (storage.test.ts)
+  it('a device updated from an outdated build’s save never uploads it, and downloads the up-to-date copy', async () => {
+    const { gist, phone, desktop } = await pair();
+    // The desktop, still on an old build, pulled the phone's data with every level raised by one and pushed it as version 2.
+    const raised = { ...structuredClone(desktop.state), cards: desktop.state.cards.map((c) => ({ ...c, fusion: c.fusion + 1 })), updatedAt: tick() };
+    gist.data = { ...structuredClone(raised), version: 2 } as unknown as AppState;
+    // Updated, it loads that save at the current version, marked, with its own upload as the last agreed copy.
+    const updated = device(gist, { ...raised, version: defaultState().version }, { token: 'token', gistId: 'g1', baseUpdatedAt: stamp(raised) });
+    updated.outdatedSave = true;
+    tick();
+    const writes = gist.writes;
+    await updated.loop.syncNow();
+    // An edit made meanwhile isn't uploaded either.
+    updated.edit((s) => (s.currencies[0].balance = 500));
+    await updated.loop.syncNow();
+    expect([updated.status, gist.writes - writes, gist.data!.version, updated.outdatedSave]).toEqual([{ kind: 'error', message: OUTDATED_SAVE_MESSAGE }, 0, 2, true]);
+    // The phone, up to date, overwrites the outdated copy with its own, and the updated desktop downloads that.
+    await phone.loop.syncNow();
+    await updated.loop.syncNow();
+    expect([updated.status.kind, updated.state.cards.map((c) => c.fusion), updated.outdatedSave, gist.writes - writes]).toEqual(['idle', [1], false, 1]);
+    // From then on it syncs as usual.
+    updated.edit((s) => s.cards.push(card('Raiden')));
+    await updated.loop.syncNow();
+    expect(names(gist.data)).toEqual(['Scorpion', 'Raiden']);
+  });
+
+  // Value: protects=a marked device takes the gist's current copy over its own without asking, both when only its own
+  // copy moved since the last agreed one (stamps alone would upload it) and when both did (stamps alone would ask, and
+  // Keep mine would upload it); fails_when=the marker is only checked against an outdated gist copy; why_new=new
+  // outdatedSave path; seam=the device's outdatedSave flag; no_claim=GitHub
+  it('a device whose own save an outdated build wrote pulls a current gist copy over it, whatever the stamps', async () => {
+    for (const agreed of [true, false]) {
+      const { gist } = await pair();
+      const own = { ...defaultState(), cards: [card('Jade')], updatedAt: tick() };
+      const laptop = device(gist, own, { token: 'token', gistId: 'g1', baseUpdatedAt: agreed ? stamp(gist.data) : 0 });
+      laptop.outdatedSave = true;
+      const writes = gist.writes;
+      await laptop.loop.syncNow();
+      expect([laptop.status.kind, names(laptop.state), gist.writes - writes, laptop.outdatedSave, laptop.loop.config?.baseUpdatedAt]).toEqual([
+        'idle',
+        ['Scorpion'],
+        0,
+        false,
+        stamp(gist.data),
+      ]);
+    }
+  });
+
+  // Value: protects=Keep theirs on a device marked by an outdated build's save clears the mark, and reconnecting after
+  // Disconnect while still marked pulls the gist's copy instead of uploading; fails_when=only the pull branch clears the
+  // mark, or connect bypasses it; why_new=takeRemote in resolve and connect's first sync had no test; seam=none; no_claim=storage.ts
+  it('a marked device clears its mark on Keep theirs, and still pulls after reconnecting', async () => {
+    const { gist, phone, desktop } = await pair();
+    phone.edit((s) => s.cards.push(card('Raiden')));
+    await phone.loop.syncNow();
+    desktop.edit((s) => s.cards.push(card('Kitana')));
+    await desktop.loop.syncNow();
+    expect(desktop.status.kind).toBe('conflict');
+    desktop.outdatedSave = true;
+    await desktop.loop.resolve('theirs');
+    expect([names(desktop.state), desktop.outdatedSave]).toEqual([['Scorpion', 'Raiden'], false]);
+
+    const laptop = device(gist, { ...defaultState(), cards: [card('Jade')], updatedAt: tick() });
+    laptop.outdatedSave = true;
+    await laptop.loop.connect('token');
+    laptop.loop.disconnect();
+    laptop.edit((s) => s.cards.push(card('Kano')));
+    laptop.outdatedSave = true;
+    const writes = gist.writes;
+    await laptop.loop.connect('token');
+    expect([names(laptop.state), gist.writes - writes, laptop.outdatedSave, names(gist.data)]).toEqual([['Scorpion', 'Raiden'], 0, false, ['Scorpion', 'Raiden']]);
+  });
+
+  // Value: protects=a marked device never uploads its raised levels when there's no synced copy to pull instead: not to
+  // a gist whose data file is gone (another device would then pull them as newer), and not by making a new gist on
+  // Connect; it stays connected but idle in the first case, and doesn't connect in the second; fails_when=decideSync
+  // returns 'push' for a missing file before it checks the mark, or connect creates a gist from the marked data;
+  // why_new=second-look reader on PR #32 (F: missing gist file seeds it); seam=the fake gist's find-only branch; no_claim=GitHub
+  it('a marked device uploads nothing when there’s no synced copy, neither to an empty gist nor to a new one', async () => {
+    const gist = new FakeGist();
+    const raised = { ...defaultState(), cards: [card('Jade')], updatedAt: tick() };
+    const laptop = device(gist, raised, { token: 'token', gistId: 'g1', baseUpdatedAt: 0 });
+    laptop.outdatedSave = true;
+    await laptop.loop.syncNow();
+    expect([laptop.status, gist.data, gist.writes, laptop.outdatedSave]).toEqual([{ kind: 'error', message: OUTDATED_SAVE_ALONE_MESSAGE }, null, 0, true]);
+
+    laptop.loop.disconnect();
+    expect(await laptop.loop.connect('token')).toBe(false);
+    expect([laptop.status, gist.data, laptop.loop.config, laptop.outdatedSave]).toEqual([{ kind: 'error', message: OUTDATED_SAVE_ALONE_MESSAGE }, null, null, true]);
+
+    // Once an up-to-date device makes the gist, connecting downloads its copy.
+    const phone = device(gist);
+    phone.edit((s) => s.cards.push(card('Scorpion')));
+    await phone.loop.connect('token');
+    expect(await laptop.loop.connect('token')).toBe(true);
+    expect([names(laptop.state), laptop.outdatedSave, names(gist.data)]).toEqual([['Scorpion'], false, ['Scorpion']]);
   });
 
   it('a device whose save couldn’t be read downloads the gist’s copy on its first sync', async () => {
