@@ -2,12 +2,12 @@
 
 ## gstack
 
-This project uses [gstack](https://github.com/garrytan/gstack), installed globally at `~/.claude/skills/gstack` with its full skill pack (`./setup --pack full`, run from Git Bash in that folder; `./setup --pack core` goes back to the 10 core skills). gstack has retired its investigate and security-audit skills: fix bugs directly, and ask for a security review with `/review`.
+This project uses [gstack](https://github.com/garrytan/gstack), installed globally at `~/.claude/skills/gstack` with its full skill pack (`./setup --pack full`, run from Git Bash in that folder; `./setup --pack core` goes back to the 10 core skills). gstack has retired its investigate, security-audit, qa, qa-only and design-review skills: fix bugs directly, ask for a security review with `/review`, and test the running app or check how it looks yourself with `/browse`.
 
 - Always use the gstack flow: `/gstack-ship` opens the pull request and `/land-and-deploy` lands it. Claude Code's built-in `/ship` is a different command (it commits, pushes, opens a pull request and watches it, but never merges); don't use it here, and never merge by hand.
 - Use `/browse` for all web browsing. Never use `mcp__claude-in-chrome__*` tools.
 - Pull requests run `.github/workflows/ci.yml` (lint, the unused-code check, tests and a build). Changes reach `main` only as a squash-merged pull request that is up to date with `main` and whose `check` passed (the owner can override on a pull request), and merging deploys. Nobody can push to `main` directly.
-- Typical flow: shape the idea, review the plan before building (`/plan-eng-review`), review the diff before landing, test the running app (`/qa`), open the pull request, land it once `check` passes, and then confirm the deploy. Skill routing below lists the skills for the other steps.
+- Typical flow: shape the idea, review the plan before building (`/plan-eng-review`), review the diff before landing, test the running app with `/browse`, open the pull request, land it once `check` passes, and then confirm the deploy. Skill routing below lists the skills for the other steps.
 - Merging into `main` deploys, so `/land-and-deploy` is a deploy. `/gstack-ship` and `/land-and-deploy` both need `npm run lint`, `npm run deadcode`, `npm test` and `npm run build` to pass first.
 
 ## Skill routing
@@ -20,9 +20,9 @@ Key routing rules:
 - Architecture → invoke /plan-eng-review
 - Design system/plan review → invoke /design-consultation or /plan-design-review
 - Full review pipeline → invoke /autoplan
-- QA/testing site behavior → invoke /qa or /qa-only
+- QA/testing site behavior → run the app and use it with /browse, then report what you saw
 - Code review/diff check → invoke /review
-- Visual polish → invoke /design-review
+- Visual polish → open the page with /browse at desktop and phone width and fix what looks wrong
 - Ship/PR → invoke /gstack-ship
 - Merge/deploy → ask the user to type /land-and-deploy (only they can start it)
 - Save progress → invoke /context-save; resume it → invoke /context-restore
